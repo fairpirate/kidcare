@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   IonPage,
   IonHeader,
@@ -18,6 +18,7 @@ import {
   IonInput,
   IonBadge,
   IonText,
+  IonToggle,
 } from '@ionic/react';
 import {
   micOutline,
@@ -28,6 +29,7 @@ import {
   volumeHighOutline,
 } from 'ionicons/icons';
 import { useAppStore } from '../store/useAppStore';
+import { AI_SOURCE_LABELS, HybridAIControls } from '../components/HybridAIControls';
 import { ChildSelectorBar } from '../components/ChildSelectorBar';
 import { speechInputService } from '../services/SpeechInputService';
 import { wisprFlowAdapter } from '../services/WisprFlowAdapter';
@@ -52,19 +54,28 @@ const CATEGORIES: CareEventCategory[] = [
 ];
 
 export const SpeakAndCarePage: React.FC = () => {
-  const { user, children, selectedChildId, addCareEvent, voiceSettings } = useAppStore();
+  const { user, children, selectedChildId, addCareEvent, voiceSettings, consent, updateConsent } = useAppStore();
   const child = children.find((c) => c.id === selectedChildId) || children[0];
 
+  const activeChildRef = useRef(child?.id);
+  activeChildRef.current = child?.id;
   const [language, setLanguage] = useState<SupportedLanguage>(voiceSettings.language || 'en');
   const [transcript, setTranscript] = useState('');
   const [isListening, setIsListening] = useState(false);
   const [speechError, setSpeechError] = useState<string | null>(null);
   const [extracting, setExtracting] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [fallbackReason, setFallbackReason] = useState<string | null>(null);
   const [extracted, setExtracted] = useState<ExtractedCareRecord[]>([]);
   const [aiSource, setAiSource] = useState<string | null>(null);
   const [aiLatencyMs, setAiLatencyMs] = useState<number | null>(null);
   const [summaryResponse, setSummaryResponse] = useState<string | null>(null);
   const [savedNotice, setSavedNotice] = useState<string | null>(null);
+
+  useEffect(() => () => speechInputService.stopListening(), []);
+  useEffect(() => {
+    setExtracted([]); setSavedNotice(null); setSummaryResponse(null); setFallbackReason(null);
+  }, [child?.id]);
 
   const wisprStatus = wisprFlowAdapter.getStatus();
 
@@ -76,8 +87,12 @@ export const SpeakAndCarePage: React.FC = () => {
       return;
     }
 
+    if (!consent.externalVoiceTranscription) {
+      setSpeechError('Allow external voice transcription below, or type your care note.');
+      return;
+    }
     const perm = await speechInputService.requestMicrophonePermission();
-    if (perm === 'denied') {
+    if (perm !== 'granted') {
       setSpeechError('Microphone permission denied. Please allow microphone access or use Wispr Flow external dictation.');
       return;
     }
@@ -100,7 +115,9 @@ export const SpeakAndCarePage: React.FC = () => {
     setSavedNotice(null);
     try {
       const result = await hybridAIService.extractCareEvents(transcript, child.displayName, language);
+      if (activeChildRef.current !== child.id) return;
       setExtracted(result.records);
+      setFallbackReason(result.fallbackReason || null);
       setAiSource(result.source);
       setAiLatencyMs(result.latencyMs);
       setSummaryResponse(result.summaryResponse);
@@ -112,7 +129,10 @@ export const SpeakAndCarePage: React.FC = () => {
   const handleConfirmSave = async () => {
     if (!child || extracted.length === 0) return;
 
-    for (const rec of extracted) {
+    if (saving) return;
+    setSaving(true);
+    try {
+      for (const rec of extracted) {
       await addCareEvent({
         familyId: child.familyId,
         childId: child.id,
@@ -124,14 +144,12 @@ export const SpeakAndCarePage: React.FC = () => {
         occurredAt: new Date().toISOString(),
         createdByUid: user?.uid || 'parent',
         createdByName: user?.displayName || 'Parent',
-        source: wisprStatus.apiConfigured ? 'voice_wispr' : 'ai_extracted',
+        source: 'ai_extracted',
         isPrivate: false,
       });
     }
 
-    const confirmationText =
-      summaryResponse ||
-      `Saved ${extracted.length} care ${extracted.length === 1 ? 'record' : 'records'} for ${child.displayName}.`;
+    const confirmationText = `Saved ${extracted.length} care ${extracted.length === 1 ? 'record' : 'records'} for ${child.displayName}.`;
     setSavedNotice(confirmationText);
     setExtracted([]);
     setTranscript('');
@@ -142,6 +160,9 @@ export const SpeakAndCarePage: React.FC = () => {
         cooldownMs: 1000,
       });
     }
+    } catch (error) {
+      setSpeechError(error instanceof Error ? error.message : 'Could not save care records. Please retry.');
+    } finally { setSaving(false); }
   };
 
   const updateRecord = (idx: number, patch: Partial<ExtractedCareRecord>) => {
@@ -164,6 +185,7 @@ export const SpeakAndCarePage: React.FC = () => {
         <ChildSelectorBar />
 
         <div className="ion-padding" style={{ maxWidth: '900px', margin: '0 auto' }}>
+          <HybridAIControls />
           <IonCard className="kc-card">
             <IonCardHeader>
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '8px' }}>
@@ -172,7 +194,7 @@ export const SpeakAndCarePage: React.FC = () => {
                   <IonCardSubtitle>{wisprStatus.label}</IonCardSubtitle>
                 </div>
                 <IonBadge color={wisprStatus.apiConfigured ? 'success' : 'tertiary'}>
-                  {wisprStatus.apiConfigured ? 'Wispr API Active' : 'Wispr External Dictation Ready'}
+                  {wisprStatus.apiConfigured ? 'Wispr API Adapter Configured' : 'Wispr External Dictation Ready'}
                 </IonBadge>
               </div>
             </IonCardHeader>
@@ -181,6 +203,11 @@ export const SpeakAndCarePage: React.FC = () => {
                 {wisprStatus.description}
               </p>
 
+              <IonToggle checked={consent.externalVoiceTranscription} onIonChange={(event) => {
+                updateConsent({ externalVoiceTranscription: event.detail.checked });
+                if (!event.detail.checked) { speechInputService.stopListening(); setIsListening(false); }
+              }}>Allow external voice transcription</IonToggle>
+              <p>Browser speech recognition may send audio to your browser provider. Manual typing remains available.</p>
               <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap', marginBottom: '12px', alignItems: 'center' }}>
                 <IonSelect
                   aria-label="Dictation Language"
@@ -259,12 +286,14 @@ export const SpeakAndCarePage: React.FC = () => {
                   <div>
                     <IonCardTitle>Review & Confirm Extracted Records</IonCardTitle>
                     <IonCardSubtitle>
-                      Source: {aiSource} · {aiLatencyMs} ms · Edit any field before saving
+                      Source: {AI_SOURCE_LABELS[aiSource || 'unavailable']} · {aiLatencyMs} ms · Edit any field before saving
                     </IonCardSubtitle>
                   </div>
                 </div>
               </IonCardHeader>
               <IonCardContent>
+                {summaryResponse && <p>{summaryResponse}</p>}
+                {fallbackReason && <p role="status">AI unavailable: {fallbackReason} Local rules prepared these records; review them before saving.</p>}
                 {extracted.map((rec, idx) => (
                   <div
                     key={idx}
@@ -319,7 +348,7 @@ export const SpeakAndCarePage: React.FC = () => {
                   </div>
                 ))}
 
-                <IonButton expand="block" color="success" onClick={handleConfirmSave}>
+                <IonButton expand="block" color="success" onClick={handleConfirmSave} disabled={saving}>
                   <IonIcon icon={checkmarkDoneOutline} slot="start" />
                   Confirm & Save {extracted.length} Records
                 </IonButton>

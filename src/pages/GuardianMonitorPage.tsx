@@ -60,6 +60,7 @@ export const GuardianMonitorPage: React.FC = () => {
 
   const [devices, setDevices] = useState<MediaDeviceInfo[]>([]);
   const [selectedDeviceId, setSelectedDeviceId] = useState<string>('');
+  const [starting, setStarting] = useState(false);
   const [monitoringActive, setMonitoringActive] = useState(false);
   const [batterySaving, setBatterySaving] = useState(false);
   const [avgInferenceMs, setAvgInferenceMs] = useState(0);
@@ -82,6 +83,17 @@ export const GuardianMonitorPage: React.FC = () => {
   const [drawingPoints, setDrawingPoints] = useState<CameraPoint[]>([]);
   const [showCapabilities, setShowCapabilities] = useState(false);
   const [soundActive, setSoundActive] = useState(false);
+  const zonesRef = useRef(zones);
+  const consentRef = useRef(consent);
+  const sessionPathRef = useRef<string | null>(null);
+  const heartbeatRef = useRef<number | null>(null);
+  const inferenceBusyRef = useRef(false);
+  const monitoringGeneration = useRef(0);
+  zonesRef.current = zones;
+  consentRef.current = consent;
+  useEffect(() => {
+    if (streamRef.current) stopMonitoring(false);
+  }, [selectedChildId]);
 
   const capabilities = hazardDetectionService.getCapabilityRegistry();
 
@@ -91,7 +103,7 @@ export const GuardianMonitorPage: React.FC = () => {
         const cams = list.filter((d) => d.kind === 'videoinput');
         setDevices(cams);
         if (cams[0] && !selectedDeviceId) setSelectedDeviceId(cams[0].deviceId);
-      });
+      }).catch(() => setErrorMsg('Could not list cameras. Check browser permissions.'));
     }
     return () => {
       stopMonitoring(false);
@@ -114,7 +126,7 @@ export const GuardianMonitorPage: React.FC = () => {
     ctx.clearRect(0, 0, w, h);
 
     // Draw restricted/supervised zones
-    for (const zone of zones) {
+    for (const zone of zonesRef.current) {
       if (zone.points.length < 3) continue;
       ctx.save();
       ctx.beginPath();
@@ -172,6 +184,9 @@ export const GuardianMonitorPage: React.FC = () => {
       return;
     }
 
+    if (starting) return;
+    setStarting(true);
+    const generation = ++monitoringGeneration.current;
     try {
       updateConsent({ cameraMonitoring: true });
       const stream = await navigator.mediaDevices.getUserMedia({
@@ -179,6 +194,10 @@ export const GuardianMonitorPage: React.FC = () => {
         audio: false,
       });
 
+      if (generation !== monitoringGeneration.current) {
+        stream.getTracks().forEach((track) => track.stop());
+        return;
+      }
       streamRef.current = stream;
       if (videoRef.current) {
         videoRef.current.srcObject = stream;
@@ -213,6 +232,7 @@ export const GuardianMonitorPage: React.FC = () => {
       const db = child.familyId.startsWith('demo-') ? null : getFirebaseDb();
       if (db) {
         const sessionDocPath = `families/${child.familyId}/monitoringSessions/${session.id}`;
+        sessionPathRef.current = sessionDocPath;
         const deviceLabel = navigator.userAgent.includes('Mobile') ? 'Mobile Browser' : 'Desktop Browser';
         setDoc(doc(db, sessionDocPath), {
           ...session,
@@ -228,15 +248,19 @@ export const GuardianMonitorPage: React.FC = () => {
           }).catch(console.warn);
         }, 30000);
         // Store on window to clear later (simple approach)
-        (window as unknown as Record<string,unknown>)['__kca_heartbeat'] = heartbeatInterval;
+        heartbeatRef.current = heartbeatInterval;
       }
       // ───────────────────────────────────────────────────────────────────
 
       await objectDetectionService.initialize('VIDEO');
+      if (generation !== monitoringGeneration.current) return;
       setStatusNote('Local vision active. Running adaptive frame analysis.');
 
       const intervalMs = batterySaving ? 1400 : 650;
       timerRef.current = window.setInterval(async () => {
+        if (inferenceBusyRef.current) return;
+        inferenceBusyRef.current = true;
+        try {
         const video = videoRef.current;
         if (!video || video.readyState < 2) return;
 
@@ -258,11 +282,12 @@ export const GuardianMonitorPage: React.FC = () => {
 
         const t0 = performance.now();
         const raw = await objectDetectionService.detectVideoFrame(video, t0);
+        if (generation !== monitoringGeneration.current) return;
         const elapsed = Math.round(performance.now() - t0);
         setAvgInferenceMs(elapsed);
         setStatusNote(`Local detection active · ${elapsed} ms/frame · ${raw.length} objects`);
 
-        const { trackedObjects: tracked, hazards } = hazardDetectionService.evaluateDetections(raw, zones);
+        const { trackedObjects: tracked, hazards } = hazardDetectionService.evaluateDetections(raw, zonesRef.current);
         setTrackedObjects(tracked);
         drawOverlay(tracked);
 
@@ -271,7 +296,7 @@ export const GuardianMonitorPage: React.FC = () => {
           let annotatedUrl: string | undefined;
           let rawUrl: string | undefined;
 
-          if (consent.incidentPhotoCapture) {
+          if (consentRef.current.incidentPhotoCapture) {
             const imgs = photoPrivacyService.createAnnotatedIncidentImage(
               video,
               tracked.map((t) => ({ label: t.label, confidence: t.confidence, box: t.box })),
@@ -297,12 +322,15 @@ export const GuardianMonitorPage: React.FC = () => {
           });
           if (res.created) refreshIncidents();
         }
+        } catch (error) {
+          stopMonitoring(true, error instanceof Error ? error.message : 'Local vision failed.');
+        } finally { inferenceBusyRef.current = false; }
       }, intervalMs);
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'Camera permission denied or unavailable.';
       setErrorMsg(msg);
-      stopMonitoring(true, msg);
-    }
+      if (generation === monitoringGeneration.current) stopMonitoring(true, msg);
+    } finally { setStarting(false); }
   };
 
   const stopMonitoring = (unexpected: boolean, reason?: string) => {
@@ -316,9 +344,15 @@ export const GuardianMonitorPage: React.FC = () => {
     }
     setMonitoringActive(false);
     setMonitoringSession(null);
-    // Clear heartbeat interval if any
-    const hb = (window as unknown as Record<string,unknown>)['__kca_heartbeat'];
-    if (typeof hb === 'number') clearInterval(hb);
+    monitoringGeneration.current++;
+    if (heartbeatRef.current !== null) clearInterval(heartbeatRef.current);
+    heartbeatRef.current = null;
+    const path = sessionPathRef.current;
+    sessionPathRef.current = null;
+    if (path) {
+      const db = getFirebaseDb();
+      if (db) void updateDoc(doc(db, path), { status: 'ended', lastHeartbeatAt: new Date().toISOString() }).catch(console.warn);
+    }
 
     if (unexpected) {
       const msg = reason || 'Camera monitoring has stopped. Please check your device.';
@@ -435,7 +469,7 @@ export const GuardianMonitorPage: React.FC = () => {
                 )}
 
                 {!monitoringActive ? (
-                  <IonButton color="primary" onClick={startMonitoring}>
+                  <IonButton color="primary" disabled={starting} onClick={startMonitoring}>
                     <IonIcon icon={videocamOutline} slot="start" />
                     Start Monitoring
                   </IonButton>

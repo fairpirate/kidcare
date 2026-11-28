@@ -22,6 +22,7 @@ import {
   volumeHighOutline,
 } from 'ionicons/icons';
 import { useAppStore } from '../store/useAppStore';
+import { EmptyChildPage } from '../components/EmptyChildPage';
 import { ChildSelectorBar } from '../components/ChildSelectorBar';
 import { routineService } from '../services/RoutineService';
 import { textToSpeechService } from '../services/TextToSpeechService';
@@ -39,7 +40,7 @@ export const RoutinePage: React.FC = () => {
     }
   }, [child]);
 
-  if (!child) return null;
+  if (!child) return <EmptyChildPage title="Daily Routine Planner" />;
 
   const handleStatus = (id: string, status: RoutineItem['status']) => {
     setItems(routineService.updateStatus(child.id, id, status));

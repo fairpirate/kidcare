@@ -49,18 +49,15 @@ export class FCMService {
    */
   async requestFCMToken(familyId: string, uid: string): Promise<string | null> {
     if (!consentService.hasConsent('pushNotifications')) {
-      console.info('[FCMService] Push notification consent not granted.');
       return null;
     }
 
     if (!isFirebaseConfigured() || !VAPID_KEY) {
-      console.info('[FCMService] Firebase not configured or VAPID key missing.');
       return null;
     }
 
     const messaging = this.getMessaging();
     if (!messaging) {
-      console.info('[FCMService] FCM not supported in this environment.');
       return null;
     }
 

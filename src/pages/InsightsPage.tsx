@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   IonPage,
   IonHeader,
@@ -31,6 +31,7 @@ import {
 } from 'ionicons/icons';
 import { ResponsiveContainer, BarChart, Bar, XAxis, YAxis, Tooltip } from 'recharts';
 import { useAppStore } from '../store/useAppStore';
+import { EmptyChildPage } from '../components/EmptyChildPage';
 import { ChildSelectorBar } from '../components/ChildSelectorBar';
 import { careTimelineService } from '../services/CareTimelineService';
 import { nutritionService } from '../services/NutritionService';
@@ -48,6 +49,8 @@ export const InsightsPage: React.FC = () => {
   const { children, selectedChildId, events, voiceSettings, addCareEvent, user } = useAppStore();
   const child = children.find((c) => c.id === selectedChildId) || children[0];
 
+  const activeChildRef = useRef(child?.id);
+  activeChildRef.current = child?.id;
   const [tab, setTab] = useState<InsightsTab>('timeline');
   const [healthEntries, setHealthEntries] = useState<HealthJournalEntry[]>(() =>
     child ? healthJournalService.getEntries(child.id) : []
@@ -76,7 +79,7 @@ export const InsightsPage: React.FC = () => {
     setAssistantReply(null);
   }, [child?.id]);
 
-  if (!child) return null;
+  if (!child) return <EmptyChildPage title="Insights & Care" />;
 
   const childEvents = events.filter((e) => e.childId === child.id);
   const safeMeals = nutritionService.getSafeMealSuggestions(child);
@@ -111,6 +114,7 @@ export const InsightsPage: React.FC = () => {
     setBusy(true);
     try {
       const res = await learningService.generateWeeklyPlan(child);
+      if (activeChildRef.current !== child.id) return;
       setWeeklyPlan(res.planText);
       setPlanSource(res.source);
     } finally {
@@ -122,6 +126,7 @@ export const InsightsPage: React.FC = () => {
     setBusy(true);
     try {
       const story = await storyService.generateStory(child, storyTheme, storyLang);
+      if (activeChildRef.current !== child.id) return;
       setGeneratedStory(story);
     } finally {
       setBusy(false);
@@ -145,6 +150,7 @@ export const InsightsPage: React.FC = () => {
         timeoutMs: 15000,
       });
 
+      if (activeChildRef.current !== child.id) return;
       const replyText =
         res.text && res.source !== 'unavailable'
           ? res.text

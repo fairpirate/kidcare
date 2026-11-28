@@ -75,7 +75,7 @@ const MainTabs: React.FC = () => (
 export const AppRoutes: React.FC = () => {
   const { user, initialized } = useAppStore();
   const { pathname } = useLocation();
-  if (!initialized) return null;
+  if (!initialized) return <div className="ion-padding" role="status">Restoring your session…</div>;
 
   const onboardingComplete = user?.onboardingCompleted ?? true;
   const destination = !user ? '/auth' : onboardingComplete ? '/tabs/home' : '/onboarding';

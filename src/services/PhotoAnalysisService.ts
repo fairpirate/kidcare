@@ -17,7 +17,8 @@ export class PhotoAnalysisService {
     imageBase64: string,
     question: string,
     childAgeYears: number,
-    language: SupportedLanguage = 'en'
+    language: SupportedLanguage = 'en',
+    imageMimeType: 'image/jpeg' | 'image/png' = 'image/jpeg'
   ): Promise<PhotoAnalysisResult> {
     let detections: RawDetection[] = [];
     try {
@@ -47,7 +48,7 @@ export class PhotoAnalysisService {
       prompt,
       mode: cloudConsented ? 'PREFER_ON_DEVICE' : 'ONLY_ON_DEVICE',
       imageBase64,
-      imageMimeType: 'image/jpeg',
+      imageMimeType,
       timeoutMs: 18000,
     });
 

@@ -16,8 +16,10 @@ import {
   IonBadge,
   IonButtons,
   IonBackButton,
+  IonText,
 } from '@ionic/react';
 import { cameraOutline, sparklesOutline, volumeHighOutline } from 'ionicons/icons';
+import { AI_SOURCE_LABELS, HybridAIControls } from '../components/HybridAIControls';
 import { useAppStore } from '../store/useAppStore';
 import { photoAnalysisService, type PhotoAnalysisResult } from '../services/PhotoAnalysisService';
 import { textToSpeechService } from '../services/TextToSpeechService';
@@ -35,12 +37,20 @@ export const PhotoAssistantPage: React.FC = () => {
     'Check this room and tell me if anything could be dangerous for my two-year-old.'
   );
   const [analyzing, setAnalyzing] = useState(false);
+  const [error, setError] = useState('');
+  const [imageReady, setImageReady] = useState(false);
   const [result, setResult] = useState<PhotoAnalysisResult | null>(null);
 
   const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
+    setError(''); setImageReady(false);
+    if (!['image/jpeg', 'image/png'].includes(file.type) || file.size > 5 * 1024 * 1024) {
+      setError('Choose a JPEG or PNG photo under 5 MB.');
+      return;
+    }
     const reader = new FileReader();
+    reader.onerror = () => setError('Could not read this photo. Please choose another.');
     reader.onload = () => {
       const dataUrl = String(reader.result || '');
       setPreviewUrl(dataUrl);
@@ -59,7 +69,8 @@ export const PhotoAssistantPage: React.FC = () => {
         imageBase64,
         question,
         child?.ageYears || 2,
-        voiceSettings.language
+        voiceSettings.language,
+        previewUrl?.startsWith('data:image/png') ? 'image/png' : 'image/jpeg'
       );
       setResult(res);
       if (voiceSettings.spokenResponsesEnabled) {
@@ -68,6 +79,8 @@ export const PhotoAssistantPage: React.FC = () => {
           cooldownMs: 1000,
         });
       }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Photo analysis failed. Please retry.');
     } finally {
       setAnalyzing(false);
     }
@@ -86,6 +99,8 @@ export const PhotoAssistantPage: React.FC = () => {
 
       <IonContent className="ion-padding">
         <div style={{ maxWidth: '860px', margin: '0 auto' }}>
+          <HybridAIControls />
+          {error && <IonText color="danger"><p role="alert">{error}</p></IonText>}
           <IonCard className="kc-card">
             <IonCardHeader>
               <IonCardTitle>Inspect Playroom, Toys, or Meals</IonCardTitle>
@@ -97,7 +112,7 @@ export const PhotoAssistantPage: React.FC = () => {
               <input
                 ref={fileInputRef}
                 type="file"
-                accept="image/*"
+                accept="image/jpeg,image/png"
                 capture="environment"
                 style={{ display: 'none' }}
                 onChange={handleFileChange}
@@ -111,6 +126,8 @@ export const PhotoAssistantPage: React.FC = () => {
               {previewUrl && (
                 <div style={{ margin: '14px 0' }}>
                   <img
+                    onLoad={() => setImageReady(true)}
+                    onError={() => setError('Could not decode this photo.')}
                     ref={imgRef}
                     src={previewUrl}
                     alt="Selected childcare inspection photo"
@@ -132,7 +149,7 @@ export const PhotoAssistantPage: React.FC = () => {
               <IonButton
                 expand="block"
                 color="primary"
-                disabled={!previewUrl || analyzing}
+                disabled={!previewUrl || !imageReady || analyzing}
                 onClick={handleAnalyze}
                 style={{ marginTop: '12px' }}
               >
@@ -147,7 +164,7 @@ export const PhotoAssistantPage: React.FC = () => {
               <IonCardHeader>
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                   <IonCardTitle>Photo Findings</IonCardTitle>
-                  <IonBadge color="tertiary">{result.source}</IonBadge>
+                  <IonBadge color="tertiary">{AI_SOURCE_LABELS[result.source]}</IonBadge>
                 </div>
               </IonCardHeader>
               <IonCardContent>

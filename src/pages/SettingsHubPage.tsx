@@ -22,11 +22,13 @@ import {
   IonLabel,
   IonRange,
   IonText,
+  IonAlert,
 } from '@ionic/react';
 import { useAppStore } from '../store/useAppStore';
 import { textToSpeechService } from '../services/TextToSpeechService';
 import { SPEECH_PRIORITY } from '../services/AudioPriorityQueue';
 import { diagnosticsService, type SystemDiagnostics } from '../services/DiagnosticsService';
+import { HybridAIControls } from '../components/HybridAIControls';
 import { authService } from '../services/AuthService';
 import type { SupportedLanguage, VoiceMode } from '../types/domain';
 
@@ -45,6 +47,9 @@ export const SettingsHubPage: React.FC = () => {
     darkMode,
     toggleDarkMode,
     logout,
+    syncError,
+    pendingSyncCount,
+    flushSyncQueue,
   } = useAppStore();
 
   const [newChildName, setNewChildName] = useState('');
@@ -57,6 +62,9 @@ export const SettingsHubPage: React.FC = () => {
     'authorized_caregiver'
   );
   const [logoutError, setLogoutError] = useState<string | null>(null);
+  const [actionError, setActionError] = useState('');
+  const [actionBusy, setActionBusy] = useState(false);
+  const [confirmDelete, setConfirmDelete] = useState(false);
   const [loggingOut, setLoggingOut] = useState(false);
 
   const [diag, setDiag] = useState<SystemDiagnostics | null>(null);
@@ -118,8 +126,26 @@ export const SettingsHubPage: React.FC = () => {
     }
   };
 
+  const handleDelete = async () => {
+    setLoggingOut(true); setLogoutError(null);
+    try { await authService.deleteAccountAndLocalData(); await logout(); }
+    catch (error) { setLogoutError(error instanceof Error ? error.message : 'Could not delete account.'); }
+    finally { setLoggingOut(false); }
+  };
+
+  const runAction = async (action: () => Promise<void>) => {
+    setActionBusy(true); setActionError('');
+    try { await action(); }
+    catch (error) { setActionError(error instanceof Error ? error.message : 'Could not complete this action.'); }
+    finally { setActionBusy(false); }
+  };
+
   return (
     <IonPage>
+      <IonAlert isOpen={confirmDelete} onDidDismiss={() => setConfirmDelete(false)}
+        header="Delete this sign-in account?"
+        message="This clears this family’s local browser records and removes the sign-in account. Shared cloud records are retained."
+        buttons={[{ text: 'Cancel', role: 'cancel' }, { text: 'Delete', role: 'destructive', handler: () => { void handleDelete(); } }]} />
       <IonHeader>
         <IonToolbar>
           <IonButtons slot="start">
@@ -131,6 +157,11 @@ export const SettingsHubPage: React.FC = () => {
 
       <IonContent className="ion-padding">
         <div style={{ maxWidth: '940px', margin: '0 auto' }}>
+          <HybridAIControls showVerification />
+          <p role="status">{pendingSyncCount} records waiting to sync.</p>
+          {syncError && <IonText color="danger"><p role="alert">Family sync: {syncError}</p></IonText>}
+          <IonButton fill="outline" onClick={() => void flushSyncQueue()}>Sync care records</IonButton>
+          {actionError && <IonText color="danger"><p role="alert">{actionError}</p></IonText>}
           {/* Child Profiles */}
           <IonCard className="kc-card">
             <IonCardHeader>
@@ -167,7 +198,7 @@ export const SettingsHubPage: React.FC = () => {
                   value={newChildAllergies}
                   onIonInput={(e) => setNewChildAllergies(String(e.detail.value || ''))}
                 />
-                <IonButton onClick={handleAddChild}>Add Child Profile</IonButton>
+                <IonButton disabled={actionBusy || !newChildName.trim()} onClick={() => void runAction(handleAddChild)}>Add Child Profile</IonButton>
               </div>
             </IonCardContent>
           </IonCard>
@@ -176,6 +207,7 @@ export const SettingsHubPage: React.FC = () => {
           <IonCard className="kc-card">
             <IonCardHeader>
               <IonCardTitle>Family & Caregiver Roles</IonCardTitle>
+              <IonCardSubtitle>Invitations record pending access requests; this prototype does not send invitation emails.</IonCardSubtitle>
             </IonCardHeader>
             <IonCardContent>
               {members.map((m) => (
@@ -194,7 +226,7 @@ export const SettingsHubPage: React.FC = () => {
                     <IonBadge color={m.status === 'active' ? 'success' : 'medium'}>{m.status}</IonBadge>
                   </div>
                   {m.role !== 'owner' && m.status !== 'revoked' && (
-                    <IonButton size="small" color="danger" fill="clear" onClick={() => void revokeCaregiver(m.uid)}>
+                    <IonButton size="small" color="danger" fill="clear" disabled={actionBusy} onClick={() => void runAction(() => revokeCaregiver(m.uid))}>
                       Revoke
                     </IonButton>
                   )}
@@ -229,7 +261,7 @@ export const SettingsHubPage: React.FC = () => {
                   <IonSelectOption value="authorized_caregiver">Authorized Caregiver</IonSelectOption>
                   <IonSelectOption value="read_only_caregiver">Read-Only Caregiver</IonSelectOption>
                 </IonSelect>
-                <IonButton color="secondary" onClick={handleInvite}>
+                <IonButton color="secondary" disabled={actionBusy || !inviteEmail.trim()} onClick={() => void runAction(handleInvite)}>
                   Invite Family Member
                 </IonButton>
               </div>
@@ -391,6 +423,7 @@ export const SettingsHubPage: React.FC = () => {
             </IonCardContent>
           </IonCard>
 
+          <p>Deleting a sign-in account clears this family’s local records on this browser. Shared cloud records are retained; this does not erase the family’s cloud data.</p>
           <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap', marginBottom: '24px' }}>
             <IonButton
               color="medium"
@@ -403,21 +436,10 @@ export const SettingsHubPage: React.FC = () => {
             <IonButton
               color="danger"
               fill="outline"
-              onClick={async () => {
-                setLoggingOut(true);
-                setLogoutError(null);
-                try {
-                  await authService.deleteAccountAndLocalData();
-                  await logout();
-                } catch (err) {
-                  setLogoutError(err instanceof Error ? err.message : 'Could not delete account.');
-                } finally {
-                  setLoggingOut(false);
-                }
-              }}
+              onClick={() => setConfirmDelete(true)}
               disabled={loggingOut}
             >
-              Delete Local Data & Account
+              Delete Sign-In Account & Local Family Data
             </IonButton>
             {logoutError && (
               <IonText color="danger" style={{ marginTop: '8px', minWidth: '100%' }}>
