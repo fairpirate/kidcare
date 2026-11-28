@@ -41,13 +41,27 @@ service cloud.firestore {
     match /families/{familyId} {
       allow read: if isFamilyMember(familyId);
       allow create: if isSignedIn() && request.resource.data.ownerId == request.auth.uid;
-      allow update: if isParentOrOwner(familyId);
+      allow update: if isParentOrOwner(familyId) &&
+        request.resource.data.ownerId == resource.data.ownerId;
       allow delete: if hasRole(familyId, ['owner']);
 
       match /familyMembers/{memberId} {
         allow read: if isFamilyMember(familyId) || isSelf(memberId);
-        allow create: if isSelf(memberId) || isParentOrOwner(familyId);
-        allow update: if isParentOrOwner(familyId);
+        function validMember() {
+          return request.resource.data.uid == memberId &&
+            request.resource.data.familyId == familyId &&
+            request.resource.data.role in ['owner', 'parent', 'authorized_caregiver', 'read_only_caregiver'] &&
+            request.resource.data.status in ['active', 'invited', 'revoked'];
+        }
+        // A user can bootstrap ownership only for a family they actually own.
+        allow create: if validMember() && (
+          (isSelf(memberId) &&
+            get(/databases/$(database)/documents/families/$(familyId)).data.ownerId == request.auth.uid &&
+            request.resource.data.role == 'owner' && request.resource.data.status == 'active') ||
+          (isParentOrOwner(familyId) && request.resource.data.role != 'owner')
+        );
+        allow update: if validMember() && isParentOrOwner(familyId) &&
+          resource.data.role != 'owner' && request.resource.data.role != 'owner';
         allow delete: if isParentOrOwner(familyId) || isSelf(memberId);
       }
 
@@ -58,7 +72,7 @@ service cloud.firestore {
 
       match /careEvents/{eventId} {
         allow read: if isFamilyMember(familyId);
-        allow create, update: if canWriteCareData(familyId);
+        allow create, update: if canWriteCareData(familyId) && request.resource.data.isPrivate == false;
         allow delete: if isParentOrOwner(familyId);
       }
 
@@ -100,7 +114,7 @@ service cloud.firestore {
 
       match /notificationPreferences/{prefId} {
         allow read: if isFamilyMember(familyId);
-        allow write: if isSelf(prefId) || isParentOrOwner(familyId);
+        allow write: if (isFamilyMember(familyId) && isSelf(prefId)) || isParentOrOwner(familyId);
       }
 
       match /consentRecords/{consentId} {

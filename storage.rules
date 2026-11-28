@@ -17,6 +17,11 @@ service firebase.storage {
         firestore.get(/databases/(default)/documents/families/$(familyId)/familyMembers/$(request.auth.uid)).data.role in ['owner', 'parent'];
     }
 
+    function canUploadIncident(familyId) {
+      return isFamilyMember(familyId) &&
+        firestore.get(/databases/(default)/documents/families/$(familyId)/familyMembers/$(request.auth.uid)).data.role in ['owner', 'parent', 'authorized_caregiver'];
+    }
+
     function isValidImageUpload() {
       return request.resource.size < 5 * 1024 * 1024 &&
         request.resource.contentType.matches('image/(jpeg|png|webp)');
@@ -25,13 +30,13 @@ service firebase.storage {
     // Family-scoped consented incident photos and child avatars
     match /families/{familyId}/incidents/{incidentId}/{fileName} {
       allow read: if isFamilyMember(familyId);
-      allow write: if isFamilyMember(familyId) && isValidImageUpload();
+      allow create, update: if canUploadIncident(familyId) && isValidImageUpload();
       allow delete: if isParentOrOwner(familyId);
     }
 
     match /families/{familyId}/profiles/{childId}/{fileName} {
       allow read: if isFamilyMember(familyId);
-      allow write: if isParentOrOwner(familyId) && isValidImageUpload();
+      allow create, update: if isParentOrOwner(familyId) && isValidImageUpload();
       allow delete: if isParentOrOwner(familyId);
     }
 

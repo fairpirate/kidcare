@@ -146,7 +146,7 @@ describe('Demo actions stay local', () => {
     await authService.deleteAccountAndLocalData();
     await useAppStore.getState().logout();
     expect(useAppStore.getState().user).toBeNull();
-    expect(window.localStorage.length).toBe(0);
+    expect(authService.getSavedDemoUser()).toBeNull();
     expect(getFirebaseAuth).not.toHaveBeenCalled();
     expect(getFirebaseDb).not.toHaveBeenCalled();
   });

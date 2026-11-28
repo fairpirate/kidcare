@@ -1,5 +1,3 @@
-import { doc, setDoc } from 'firebase/firestore';
-import { getFirebaseDb } from '../config/firebase';
 import type { AlertLevel, IncidentStatus, SafetyIncident } from '../types/domain';
 import { localStorageService } from './LocalStorageService';
 import { textToSpeechService } from './TextToSpeechService';
@@ -67,12 +65,7 @@ export class SafetyAlertService {
     // Sync metadata (never auto-upload localImageDataUrl without consent)
     const { localImageDataUrl: _local, annotatedImageDataUrl: _ann, ...syncable } = incident;
     const collectionPath = `families/${incident.familyId}/safetyIncidents`;
-    const db = incident.familyId.startsWith('demo-') ? null : getFirebaseDb();
-    if (db && typeof navigator !== 'undefined' && navigator.onLine) {
-      await setDoc(doc(db, collectionPath, incident.id), syncable, { merge: true }).catch(() => {
-        syncService.enqueue(collectionPath, incident.id, syncable as unknown as Record<string, unknown>);
-      });
-    } else if (db) {
+    if (!incident.familyId.startsWith('demo-')) {
       syncService.enqueue(collectionPath, incident.id, syncable as unknown as Record<string, unknown>);
     }
 
@@ -96,6 +89,12 @@ export class SafetyAlertService {
       };
     });
     this.saveIncidentsLocally(updated);
+    const incident = updated.find((entry) => entry.id === incidentId);
+    if (incident && !incident.familyId.startsWith('demo-')) {
+      const { localImageDataUrl: _raw, annotatedImageDataUrl: _annotated, ...metadata } = incident;
+      syncService.enqueue(`families/${incident.familyId}/safetyIncidents`, incident.id,
+        metadata as unknown as Record<string, unknown>);
+    }
     return updated;
   }
 

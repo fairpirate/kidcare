@@ -1,6 +1,7 @@
-import { doc, setDoc, updateDoc, serverTimestamp } from 'firebase/firestore';
+import { doc, setDoc, serverTimestamp } from 'firebase/firestore';
 import { getFirebaseDb } from '../config/firebase';
 import type { Family, FamilyMember, FamilyRole, AuditEvent } from '../types/domain';
+import { syncService } from './SyncService';
 import { localStorageService } from './LocalStorageService';
 
 const MEMBERS_KEY = 'family_members';
@@ -75,11 +76,9 @@ export class FamilyService {
     const members = [...this.getMembers(), newMember];
     this.saveMembersLocally(members);
 
-    const db = familyId.startsWith('demo-') ? null : getFirebaseDb();
-    if (db) {
-      await setDoc(doc(db, 'families', familyId, 'familyMembers', memberId), newMember).catch(
-        () => undefined
-      );
+    if (!familyId.startsWith('demo-')) {
+      syncService.enqueue(`families/${familyId}/familyMembers`, memberId,
+        newMember as unknown as Record<string, unknown>);
     }
 
     this.logAudit(familyId, actorUid, `invited_${role}`, 'familyMember', memberId);
@@ -94,11 +93,10 @@ export class FamilyService {
     );
     this.saveMembersLocally(members);
 
-    const db = familyId.startsWith('demo-') ? null : getFirebaseDb();
-    if (db) {
-      await updateDoc(doc(db, 'families', familyId, 'familyMembers', memberUid), {
-        status: 'revoked',
-      }).catch(() => undefined);
+    const revoked = members.find((member) => member.uid === memberUid);
+    if (revoked && !familyId.startsWith('demo-')) {
+      syncService.enqueue(`families/${familyId}/familyMembers`, memberUid,
+        revoked as unknown as Record<string, unknown>);
     }
 
     this.logAudit(familyId, actorUid, 'revoked_caregiver_access', 'familyMember', memberUid);

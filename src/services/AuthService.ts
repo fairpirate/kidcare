@@ -10,7 +10,7 @@ import {
   updateProfile,
   type User,
 } from 'firebase/auth';
-import { doc, setDoc, getDoc, deleteDoc, serverTimestamp } from 'firebase/firestore';
+import { doc, setDoc, getDoc, serverTimestamp } from 'firebase/firestore';
 import { getFirebaseAuth, getFirebaseDb } from '../config/firebase';
 import type { UserAccount, SupportedLanguage } from '../types/domain';
 import { localStorageService } from './LocalStorageService';
@@ -90,20 +90,18 @@ export class AuthService {
 
   async deleteAccountAndLocalData(): Promise<void> {
     if (this.getSavedDemoUser()) {
-      localStorageService.clearAllKidsCareData();
+      localStorageService.clearCurrentScopeData();
+      this.clearDemoSession();
       return;
     }
     const auth = getFirebaseAuth();
-    const db = getFirebaseDb();
     const currentUser = auth?.currentUser;
+    const scope = localStorageService.getScope();
 
-    if (currentUser && db) {
-      await deleteDoc(doc(db, 'users', currentUser.uid)).catch(() => undefined);
-    }
-    if (currentUser) {
-      await deleteUser(currentUser);
-    }
-    localStorageService.clearAllKidsCareData();
+    // Account deletion can require recent sign-in. Keep local data if it fails.
+    // Family/shared cloud records are retained; this action is not family erasure.
+    if (currentUser) await deleteUser(currentUser);
+    localStorageService.clearCurrentScopeData(scope);
   }
 
   async ensureUserDocument(
@@ -168,7 +166,9 @@ export class AuthService {
     // Establish membership before any child/profile writes require it.
     await setDoc(doc(db, 'families', familyId),
       { name: familyName, ownerId: uid, createdAt: now, updatedAt: now }, { merge: true });
-    await setDoc(doc(db, 'families', familyId, 'familyMembers', uid), {
+    const membership = doc(db, 'families', familyId, 'familyMembers', uid);
+    if ((await getDoc(membership)).exists()) return;
+    await setDoc(membership, {
       uid, familyId, email: currentUser?.email || '',
       displayName: currentUser?.displayName || 'Parent', role: 'owner',
       status: 'active', joinedAt: now,

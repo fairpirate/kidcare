@@ -1,4 +1,4 @@
-import { doc, setDoc, deleteDoc } from 'firebase/firestore';
+import { doc, deleteDoc } from 'firebase/firestore';
 import { getFirebaseDb } from '../config/firebase';
 import type { AgeGroup, ChildProfile, RoutineItem } from '../types/domain';
 import { localStorageService } from './LocalStorageService';
@@ -41,14 +41,9 @@ export class ChildProfileService {
         : [...existing, profile];
     this.saveChildrenLocally(updated);
 
-    const collectionPath = `families/${profile.familyId}/childProfiles`;
-    const db = profile.familyId.startsWith('demo-') ? null : getFirebaseDb();
-    if (db && typeof navigator !== 'undefined' && navigator.onLine) {
-      await setDoc(doc(db, collectionPath, profile.id), profile, { merge: true }).catch(() => {
-        syncService.enqueue(collectionPath, profile.id, profile as unknown as Record<string, unknown>);
-      });
-    } else if (db) {
-      syncService.enqueue(collectionPath, profile.id, profile as unknown as Record<string, unknown>);
+    if (!profile.familyId.startsWith('demo-')) {
+      syncService.enqueue(`families/${profile.familyId}/childProfiles`, profile.id,
+        profile as unknown as Record<string, unknown>);
     }
 
     return profile;

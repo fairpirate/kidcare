@@ -1,5 +1,3 @@
-import { doc, setDoc } from 'firebase/firestore';
-import { getFirebaseDb } from '../config/firebase';
 import type { CareEvent } from '../types/domain';
 import { localStorageService } from './LocalStorageService';
 import { syncService } from './SyncService';
@@ -29,24 +27,10 @@ export class CareTimelineService {
     const updated = [event, ...this.getEvents()];
     this.saveEventsLocally(updated);
 
-    // Sensitive private records stay local by default
-    if (!event.isPrivate) {
-      const collectionPath = `families/${event.familyId}/careEvents`;
-      const db = event.familyId.startsWith('demo-') ? null : getFirebaseDb();
-      if (db && typeof navigator !== 'undefined' && navigator.onLine) {
-        await setDoc(doc(db, collectionPath, event.id), { ...event, syncedToCloud: true })
-          .then(() => {
-            event.syncedToCloud = true;
-            this.saveEventsLocally(
-              this.getEvents().map((e) => (e.id === event.id ? { ...e, syncedToCloud: true } : e))
-            );
-          })
-          .catch(() => {
-            syncService.enqueue(collectionPath, event.id, event as unknown as Record<string, unknown>);
-          });
-      } else if (db) {
-        syncService.enqueue(collectionPath, event.id, event as unknown as Record<string, unknown>);
-      }
+    // Sensitive journals and synthetic demo records never enter cloud sync.
+    if (!event.isPrivate && !event.familyId.startsWith('demo-')) {
+      syncService.enqueue(`families/${event.familyId}/careEvents`, event.id,
+        { ...event, syncedToCloud: true } as unknown as Record<string, unknown>);
     }
 
     return event;
