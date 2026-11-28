@@ -1,5 +1,4 @@
 import React, { useEffect, useState } from 'react';
-import { useHistory } from 'react-router-dom';
 import {
   IonPage,
   IonHeader,
@@ -20,8 +19,9 @@ import {
   IonToggle,
   IonButton,
   IonBadge,
-  IonRange,
   IonLabel,
+  IonRange,
+  IonText,
 } from '@ionic/react';
 import { useAppStore } from '../store/useAppStore';
 import { textToSpeechService } from '../services/TextToSpeechService';
@@ -56,9 +56,10 @@ export const SettingsHubPage: React.FC = () => {
   const [inviteRole, setInviteRole] = useState<'parent' | 'authorized_caregiver' | 'read_only_caregiver'>(
     'authorized_caregiver'
   );
+  const [logoutError, setLogoutError] = useState<string | null>(null);
+  const [loggingOut, setLoggingOut] = useState(false);
 
   const [diag, setDiag] = useState<SystemDiagnostics | null>(null);
-  const history = useHistory();
 
   useEffect(() => {
     void diagnosticsService.collect().then(setDiag);
@@ -103,6 +104,18 @@ export const SettingsHubPage: React.FC = () => {
     await inviteCaregiver(inviteEmail.trim(), inviteName.trim() || inviteEmail.trim(), inviteRole);
     setInviteEmail('');
     setInviteName('');
+  };
+
+  const handleLogout = async () => {
+    setLoggingOut(true);
+    setLogoutError(null);
+    try {
+      await logout();
+    } catch (err) {
+      setLogoutError(err instanceof Error ? err.message : 'Sign out failed.');
+    } finally {
+      setLoggingOut(false);
+    }
   };
 
   return (
@@ -353,6 +366,10 @@ export const SettingsHubPage: React.FC = () => {
             </IonCardContent>
           </IonCard>
 
+          <IonButton expand="block" routerLink="/devices" fill="outline">
+            Manage Monitoring Devices
+          </IonButton>
+
           {/* AI Diagnostics */}
           <IonCard className="kc-card">
             <IonCardHeader>
@@ -375,16 +392,38 @@ export const SettingsHubPage: React.FC = () => {
           </IonCard>
 
           <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap', marginBottom: '24px' }}>
-            <IonButton color="medium" fill="outline" onClick={() => void logout()}>
-              Sign Out
+            <IonButton
+              color="medium"
+              fill="outline"
+              onClick={handleLogout}
+              disabled={loggingOut}
+            >
+              {loggingOut ? 'Signing out...' : 'Sign Out'}
             </IonButton>
             <IonButton
               color="danger"
               fill="outline"
-              onClick={() => void authService.deleteAccountAndLocalData().then(() => logout())}
+              onClick={async () => {
+                setLoggingOut(true);
+                setLogoutError(null);
+                try {
+                  await authService.deleteAccountAndLocalData();
+                  await logout();
+                } catch (err) {
+                  setLogoutError(err instanceof Error ? err.message : 'Could not delete account.');
+                } finally {
+                  setLoggingOut(false);
+                }
+              }}
+              disabled={loggingOut}
             >
               Delete Local Data & Account
             </IonButton>
+            {logoutError && (
+              <IonText color="danger" style={{ marginTop: '8px', minWidth: '100%' }}>
+                {logoutError}
+              </IonText>
+            )}
           </div>
         </div>
       </IonContent>

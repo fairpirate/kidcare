@@ -32,7 +32,7 @@ function stepIndex(s: Step): number {
 
 export const OnboardingPage: React.FC = () => {
   const history = useHistory();
-  const { user, upsertChild, updateVoiceSettings, updateConsent } = useAppStore();
+  const { user, setUser, upsertChild, updateVoiceSettings, updateConsent } = useAppStore();
 
   const [step, setStep] = useState<Step>('welcome');
   const [saving, setSaving] = useState(false);
@@ -88,6 +88,10 @@ export const OnboardingPage: React.FC = () => {
         incidentPhotoCloudUpload: cloudPhotoConsent,
       });
 
+      if (!user) throw new Error('Please sign in to finish setup.');
+      const familyId = user.activeFamilyId || `family_${user.uid}`;
+      await authService.prepareOnboardingFamily(user.uid, familyName.trim() || 'My Family', familyId);
+
       // Create first child profile if name provided
       if (childName.trim()) {
         const dob = childDob || new Date(Date.now() - 3 * 365 * 24 * 3600 * 1000).toISOString().split('T')[0];
@@ -97,26 +101,39 @@ export const OnboardingPage: React.FC = () => {
           .filter(Boolean);
         await upsertChild({
           id: `child_${Date.now()}`,
-          familyId: user?.activeFamilyId || 'family_1',
+          familyId,
           displayName: childName.trim(),
+          ageYears: Math.min(10, Math.max(1, Math.floor(
+            (Date.now() - new Date(dob).getTime()) / (365.25 * 24 * 3600 * 1000)
+          ))),
           dateOfBirth: dob,
           allergies: allergiesList,
           preferredLanguage: language,
-          interests: [],
-          foodPreferences: [],
-          dailyRoutine: [],
+          interests: [] as string[],
+          foodPreferences: {
+            dietaryType: 'vegetarian',
+            regionalPreference: 'general',
+            favorites: [],
+          },
           caregiverNotes: '',
-          accessibilityPreferences: {},
-          safetyPreferences: { monitoringEnabled: true, cloudIncidentUploadConsented: cloudPhotoConsent },
-          learningPreferences: {},
+          sleepSchedule: { bedtime: '20:30', wakeTime: '07:00', napMinutes: 60 },
+          learningPreferences: [] as string[],
+          accessibilityPreferences: {
+            highContrast: false,
+            largeText: false,
+            visualAlertCaptions: false,
+          },
+          safetyPreferences: {
+            cameraMonitoringEnabled: false,
+            photoCaptureOnHazard: true,
+            cloudIncidentUploadConsented: cloudPhotoConsent,
+            faceBlurBeforeUpload: true,
+            retentionDays: 30,
+          },
         });
       }
 
-      // Mark onboarding complete
-      if (user) {
-        await authService.markOnboardingComplete(user.uid, familyName.trim() || 'My Family');
-      }
-
+      await authService.markOnboardingComplete(user.uid, familyId);
       setStep('done');
     } catch (err) {
       setError((err as Error).message || 'Failed to save settings.');
@@ -126,6 +143,10 @@ export const OnboardingPage: React.FC = () => {
   }
 
   function enterApp() {
+    if (!user) return;
+    const familyId = user.activeFamilyId || `family_${user.uid}`;
+    setUser({ ...user, onboardingCompleted: true, activeFamilyId: familyId,
+      familyIds: Array.from(new Set([...user.familyIds, familyId])) });
     history.replace('/tabs/home');
   }
 

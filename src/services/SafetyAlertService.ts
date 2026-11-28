@@ -1,6 +1,5 @@
 import { doc, setDoc } from 'firebase/firestore';
-import { ref, uploadString, getDownloadURL } from 'firebase/storage';
-import { getFirebaseDb, getFirebaseStorage } from '../config/firebase';
+import { getFirebaseDb } from '../config/firebase';
 import type { AlertLevel, IncidentStatus, SafetyIncident } from '../types/domain';
 import { localStorageService } from './LocalStorageService';
 import { textToSpeechService } from './TextToSpeechService';
@@ -68,7 +67,7 @@ export class SafetyAlertService {
     // Sync metadata (never auto-upload localImageDataUrl without consent)
     const { localImageDataUrl: _local, annotatedImageDataUrl: _ann, ...syncable } = incident;
     const collectionPath = `families/${incident.familyId}/safetyIncidents`;
-    const db = getFirebaseDb();
+    const db = incident.familyId.startsWith('demo-') ? null : getFirebaseDb();
     if (db && typeof navigator !== 'undefined' && navigator.onLine) {
       await setDoc(doc(db, collectionPath, incident.id), syncable, { merge: true }).catch(() => {
         syncService.enqueue(collectionPath, incident.id, syncable as unknown as Record<string, unknown>);

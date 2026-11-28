@@ -69,15 +69,30 @@ export class AuthService {
     await sendPasswordResetEmail(auth, email);
   }
 
-  async logout(): Promise<void> {
+  clearDemoSession(): void {
     localStorageService.remove(DEMO_USER_KEY);
+  }
+
+  async logout(wasDemo = !!this.getSavedDemoUser()): Promise<void> {
+    this.clearDemoSession();
+    if (wasDemo) return;
     const auth = getFirebaseAuth();
     if (auth) {
-      await signOut(auth);
+      try {
+        await signOut(auth);
+      } catch (err) {
+        // Local storage is already cleared above. Re-throw so the caller can
+        // decide whether to surface the error, while still clearing local state.
+        throw err;
+      }
     }
   }
 
   async deleteAccountAndLocalData(): Promise<void> {
+    if (this.getSavedDemoUser()) {
+      localStorageService.clearAllKidsCareData();
+      return;
+    }
     const auth = getFirebaseAuth();
     const db = getFirebaseDb();
     const currentUser = auth?.currentUser;
@@ -100,7 +115,7 @@ export class AuthService {
       uid: user.uid,
       email: user.email || '',
       displayName: user.displayName || 'Parent',
-      photoURL: user.photoURL || undefined,
+      ...(user.photoURL ? { photoURL: user.photoURL } : {}),
       familyIds: [],
       preferredLanguage,
       onboardingCompleted: false,
@@ -145,25 +160,28 @@ export class AuthService {
     return localStorageService.get<UserAccount | null>(DEMO_USER_KEY, null);
   }
 
-  async markOnboardingComplete(uid: string, familyName: string): Promise<void> {
+  async prepareOnboardingFamily(uid: string, familyName: string, familyId: string): Promise<void> {
     const db = getFirebaseDb();
     const now = new Date().toISOString();
-    if (db) {
-      const userRef = doc(db, 'users', uid);
-      await setDoc(
-        userRef,
-        { onboardingCompleted: true, activeFamilyId: `family_${uid}`, updatedAt: now },
-        { merge: true }
-      ).catch(console.warn);
+    if (!db || uid.startsWith('demo-')) return;
+    const currentUser = getFirebaseAuth()?.currentUser;
+    // Establish membership before any child/profile writes require it.
+    await setDoc(doc(db, 'families', familyId),
+      { name: familyName, ownerId: uid, createdAt: now, updatedAt: now }, { merge: true });
+    await setDoc(doc(db, 'families', familyId, 'familyMembers', uid), {
+      uid, familyId, email: currentUser?.email || '',
+      displayName: currentUser?.displayName || 'Parent', role: 'owner',
+      status: 'active', joinedAt: now,
+    }, { merge: true });
+  }
 
-      // Create the family document if it doesn't exist
-      const familyRef = doc(db, 'families', `family_${uid}`);
-      await setDoc(
-        familyRef,
-        { name: familyName, ownerId: uid, createdAt: now, updatedAt: now },
-        { merge: true }
-      ).catch(console.warn);
-    }
+  async markOnboardingComplete(uid: string, familyId: string): Promise<void> {
+    if (uid.startsWith('demo-')) return;
+    const db = getFirebaseDb();
+    if (!db) return;
+    await setDoc(doc(db, 'users', uid), {
+      onboardingCompleted: true, activeFamilyId: familyId, familyIds: [familyId], updatedAt: new Date().toISOString(),
+    }, { merge: true });
   }
 }
 

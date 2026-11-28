@@ -19,7 +19,6 @@ import { consentService } from '../services/ConsentService';
 import { textToSpeechService } from '../services/TextToSpeechService';
 import { syncService } from '../services/SyncService';
 import { notificationService } from '../services/NotificationService';
-import { notificationService } from '../services/NotificationService';
 import {
   DEMO_CARE_EVENTS,
   DEMO_CHILDREN,
@@ -30,6 +29,7 @@ import i18n from '../i18n';
 
 interface AppStore {
   user: UserAccount | null;
+  initialized: boolean;
   demoMode: boolean;
   isOnline: boolean;
   children: ChildProfile[];
@@ -45,7 +45,7 @@ interface AppStore {
   darkMode: boolean;
   pendingSyncCount: number;
 
-  initialize: () => void;
+  initialize: () => () => void;
   enterDemoMode: () => void;
   setUser: (user: UserAccount | null) => void;
   logout: () => Promise<void>;
@@ -66,6 +66,7 @@ interface AppStore {
 
 export const useAppStore = create<AppStore>((set, get) => ({
   user: null,
+  initialized: false,
   demoMode: false,
   isOnline: typeof navigator !== 'undefined' ? navigator.onLine : true,
   children: [],
@@ -101,6 +102,7 @@ export const useAppStore = create<AppStore>((set, get) => ({
       set({
         user: savedDemo,
         demoMode: true,
+        initialized: true,
         children,
         selectedChildId: children[0]?.id || '',
         events: careTimelineService.getEvents(),
@@ -117,19 +119,48 @@ export const useAppStore = create<AppStore>((set, get) => ({
       });
     }
 
-    textToSpeechService.subscribe((speaking, text) => {
+    let active = true;
+    let authRevision = 0;
+    const unsubscribeAuth = authService.subscribeAuth((firebaseUser) => {
+      const revision = ++authRevision;
+      if (get().demoMode) return;
+      if (!firebaseUser) {
+        set({ user: null, initialized: true });
+        return;
+      }
+      if (get().user?.uid === firebaseUser.uid) {
+        set({ initialized: true });
+        return;
+      }
+      void authService.ensureUserDocument(firebaseUser).then((account) => {
+        if (active && revision === authRevision && !get().demoMode) {
+          get().setUser(account);
+          set({ initialized: true });
+        }
+      }).catch((error) => {
+        console.error('[Auth] Could not restore account:', error);
+        if (active && revision === authRevision) set({ initialized: true });
+      });
+    });
+
+    const unsubscribeSpeech = textToSpeechService.subscribe((speaking, text) => {
       set({ isTtsSpeaking: speaking, ttsBannerText: text });
     });
 
-    if (typeof window !== 'undefined') {
-      window.addEventListener('online', () => {
-        set({ isOnline: true });
-        void get().flushSyncQueue();
-      });
-      window.addEventListener('offline', () => {
-        set({ isOnline: false });
-      });
-    }
+    const handleOnline = () => {
+      set({ isOnline: true });
+      if (get().user && !get().demoMode) void get().flushSyncQueue();
+    };
+    const handleOffline = () => set({ isOnline: false });
+    window.addEventListener('online', handleOnline);
+    window.addEventListener('offline', handleOffline);
+    return () => {
+      active = false;
+      unsubscribeAuth();
+      unsubscribeSpeech();
+      window.removeEventListener('online', handleOnline);
+      window.removeEventListener('offline', handleOffline);
+    };
   },
 
   enterDemoMode: () => {
@@ -141,6 +172,7 @@ export const useAppStore = create<AppStore>((set, get) => ({
 
     set({
       user: demoUser,
+      initialized: true,
       demoMode: true,
       children: DEMO_CHILDREN,
       selectedChildId: DEMO_CHILDREN[0].id,
@@ -151,7 +183,8 @@ export const useAppStore = create<AppStore>((set, get) => ({
   },
 
   setUser: (user) => {
-    set({ user });
+    if (user && !user.uid.startsWith('demo-')) authService.clearDemoSession();
+    set({ user, demoMode: !!user?.uid.startsWith('demo-'), initialized: true });
     // Register FCM token when a real (non-demo) user signs in with push consent
     if (user && !user.uid.startsWith('demo-')) {
       const familyId = user.activeFamilyId || ('family_' + user.uid);
@@ -160,8 +193,14 @@ export const useAppStore = create<AppStore>((set, get) => ({
   },
 
   logout: async () => {
-    await authService.logout();
-    set({ user: null, demoMode: false });
+    try {
+      await authService.logout(get().demoMode);
+    } catch (err) {
+      console.error('[Auth] Firebase signout failed, clearing local state anyway:', err);
+    }
+    textToSpeechService.stopAll();
+    set({ user: null, demoMode: false, children: [], selectedChildId: '',
+      members: [], events: [], incidents: [], monitoringSession: null });
   },
 
   selectChild: (childId) => set({ selectedChildId: childId }),
@@ -225,6 +264,7 @@ export const useAppStore = create<AppStore>((set, get) => ({
   },
 
   flushSyncQueue: async () => {
+    if (!get().user || get().demoMode) return;
     await syncService.flush();
     set({ pendingSyncCount: syncService.getQueue().length });
   },

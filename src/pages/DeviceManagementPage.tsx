@@ -1,4 +1,4 @@
-import React, { useEffect, useState, useCallback } from 'react';
+import React, { useEffect, useState, useCallback, useRef } from 'react';
 import {
   IonPage,
   IonHeader,
@@ -45,7 +45,8 @@ import { useAppStore } from '../store/useAppStore';
 import type { MonitoringSession } from '../types/domain';
 
 interface LiveSession extends MonitoringSession {
-  deviceLabel?: string;
+  startedBy?: string;
+  incidentCount?: number;
 }
 
 function deviceIcon(label?: string) {
@@ -65,14 +66,23 @@ function sessionAge(ts: string): string {
 }
 
 export const DeviceManagementPage: React.FC = () => {
-  const { user, monitoringSession } = useAppStore();
+  const { user, monitoringSession, demoMode } = useAppStore();
   const familyId = user?.activeFamilyId || 'demo-family-1';
 
   const [liveSessions, setLiveSessions] = useState<LiveSession[]>([]);
   const [loading, setLoading] = useState(true);
   const [realtimeError, setRealtimeError] = useState('');
+  const listenerRef = useRef<Unsubscribe>(() => {});
 
   const subscribeToSessions = useCallback(() => {
+    listenerRef.current();
+    setLoading(true);
+    if (demoMode) {
+      setLiveSessions(monitoringSession ? [monitoringSession] : []);
+      setLoading(false);
+      setRealtimeError('Demo mode — showing sessions on this device.');
+      return () => {};
+    }
     const db = getFirebaseDb();
     if (!db) {
       setLoading(false);
@@ -105,7 +115,7 @@ export const DeviceManagementPage: React.FC = () => {
             status: data.status,
             incidentCount: data.incidentCount ?? 0,
             deviceLabel: data.deviceLabel,
-          } as LiveSession;
+          } as unknown as LiveSession;
         });
         setLiveSessions(sessions);
         setLoading(false);
@@ -117,20 +127,18 @@ export const DeviceManagementPage: React.FC = () => {
       }
     );
 
+    listenerRef.current = unsub;
     return unsub;
-  }, [familyId]);
+  }, [familyId, demoMode, monitoringSession]);
 
   useEffect(() => {
-    const unsub = subscribeToSessions();
-    return () => unsub();
+    subscribeToSessions();
+    return () => listenerRef.current();
   }, [subscribeToSessions]);
 
   function refresh(e: CustomEvent) {
-    const unsub = subscribeToSessions();
-    setTimeout(() => {
-      unsub();
-      (e.target as HTMLIonRefresherElement).complete();
-    }, 1200);
+    subscribeToSessions();
+    void (e.target as HTMLIonRefresherElement).complete();
   }
 
   return (

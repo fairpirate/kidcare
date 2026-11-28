@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   IonPage,
   IonHeader,
@@ -65,6 +65,16 @@ export const InsightsPage: React.FC = () => {
   const [assistantQuery, setAssistantQuery] = useState('');
   const [assistantReply, setAssistantReply] = useState<{ text: string; source: string } | null>(null);
   const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    setHealthEntries(child ? healthJournalService.getEntries(child.id) : []);
+    setHealthTitle('');
+    setHealthNotes('');
+    setWeeklyPlan(null);
+    setPlanSource(null);
+    setGeneratedStory(null);
+    setAssistantReply(null);
+  }, [child?.id]);
 
   if (!child) return null;
 

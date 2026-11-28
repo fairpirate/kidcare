@@ -31,7 +31,7 @@ export class FamilyService {
       joinedAt: now,
     };
 
-    const db = getFirebaseDb();
+    const db = ownerUid.startsWith('demo-') ? null : getFirebaseDb();
     if (db) {
       await setDoc(doc(db, 'families', familyId), {
         ...family,
@@ -75,7 +75,7 @@ export class FamilyService {
     const members = [...this.getMembers(), newMember];
     this.saveMembersLocally(members);
 
-    const db = getFirebaseDb();
+    const db = familyId.startsWith('demo-') ? null : getFirebaseDb();
     if (db) {
       await setDoc(doc(db, 'families', familyId, 'familyMembers', memberId), newMember).catch(
         () => undefined
@@ -94,7 +94,7 @@ export class FamilyService {
     );
     this.saveMembersLocally(members);
 
-    const db = getFirebaseDb();
+    const db = familyId.startsWith('demo-') ? null : getFirebaseDb();
     if (db) {
       await updateDoc(doc(db, 'families', familyId, 'familyMembers', memberUid), {
         status: 'revoked',

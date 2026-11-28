@@ -32,7 +32,7 @@ export class CareTimelineService {
     // Sensitive private records stay local by default
     if (!event.isPrivate) {
       const collectionPath = `families/${event.familyId}/careEvents`;
-      const db = getFirebaseDb();
+      const db = event.familyId.startsWith('demo-') ? null : getFirebaseDb();
       if (db && typeof navigator !== 'undefined' && navigator.onLine) {
         await setDoc(doc(db, collectionPath, event.id), { ...event, syncedToCloud: true })
           .then(() => {

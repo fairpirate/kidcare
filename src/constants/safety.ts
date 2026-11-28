@@ -1,6 +1,8 @@
 export const MANDATORY_SAFETY_DISCLAIMER =
   "KidsCare AI is an assistive childcare tool, not a replacement for responsible adult supervision. AI may miss hazards, misidentify objects or produce inaccurate observations. Camera monitoring cannot guarantee a child's safety. Do not rely on this application as a medical device or emergency response system.";
 
+export const SAFETY_DISCLAIMER_TEXT = MANDATORY_SAFETY_DISCLAIMER;
+
 export const EMERGENCY_CONTACTS = [
   { region: 'India (Emergency)', number: '112', description: 'National Emergency Number' },
   { region: 'India (Childline)', number: '1098', description: 'Child Helpline India' },

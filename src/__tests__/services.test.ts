@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach } from 'vitest';
+import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { computeAgeGroup } from '../services/ChildProfileService';
 import { hybridAIService } from '../services/HybridAIService';
 import { wisprFlowAdapter } from '../services/WisprFlowAdapter';
@@ -10,6 +10,13 @@ import { syncService } from '../services/SyncService';
 import { familyService } from '../services/FamilyService';
 import { consentService } from '../services/ConsentService';
 import { DEMO_CHILDREN } from '../data/demoData';
+
+// Core service tests run locally, regardless of the developer's Firebase config.
+vi.mock('../config/firebase', () => ({
+  getFirebaseDb: () => null,
+  getFirebaseApp: () => null,
+  isFirebaseConfigured: () => false,
+}));
 
 describe('KidsCare AI Core Services', () => {
   beforeEach(() => {

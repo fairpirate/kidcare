@@ -210,7 +210,7 @@ export const GuardianMonitorPage: React.FC = () => {
       setMonitoringSession(session);
 
       // ── Persist session to Firestore for multi-device visibility ────────
-      const db = getFirebaseDb();
+      const db = child.familyId.startsWith('demo-') ? null : getFirebaseDb();
       if (db) {
         const sessionDocPath = `families/${child.familyId}/monitoringSessions/${session.id}`;
         const deviceLabel = navigator.userAgent.includes('Mobile') ? 'Mobile Browser' : 'Desktop Browser';

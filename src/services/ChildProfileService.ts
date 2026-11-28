@@ -42,7 +42,7 @@ export class ChildProfileService {
     this.saveChildrenLocally(updated);
 
     const collectionPath = `families/${profile.familyId}/childProfiles`;
-    const db = getFirebaseDb();
+    const db = profile.familyId.startsWith('demo-') ? null : getFirebaseDb();
     if (db && typeof navigator !== 'undefined' && navigator.onLine) {
       await setDoc(doc(db, collectionPath, profile.id), profile, { merge: true }).catch(() => {
         syncService.enqueue(collectionPath, profile.id, profile as unknown as Record<string, unknown>);
@@ -57,7 +57,7 @@ export class ChildProfileService {
   async deleteChild(familyId: string, childId: string): Promise<ChildProfile[]> {
     const updated = this.getChildren().filter((c) => c.id !== childId);
     this.saveChildrenLocally(updated);
-    const db = getFirebaseDb();
+    const db = familyId.startsWith('demo-') ? null : getFirebaseDb();
     if (db) {
       await deleteDoc(doc(db, `families/${familyId}/childProfiles`, childId)).catch(() => undefined);
     }

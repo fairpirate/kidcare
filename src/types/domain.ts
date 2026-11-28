@@ -240,6 +240,7 @@ export interface MonitoringSession {
   startedAt: string;
   lastHeartbeatAt: string;
   failureReason?: string;
+  incidentCount?: number;
 }
 
 export interface VoiceSettings {

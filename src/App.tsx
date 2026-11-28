@@ -1,5 +1,5 @@
 import React, { useEffect } from 'react';
-import { Redirect, Route } from 'react-router-dom';
+import { Redirect, Route, useLocation } from 'react-router-dom';
 import {
   IonApp,
   IonIcon,
@@ -70,44 +70,46 @@ const MainTabs: React.FC = () => (
   </IonTabs>
 );
 
-export const App: React.FC = () => {
-  const { user, initialize } = useAppStore();
+// Keep redirects outside Ionic's cached page outlets. Only route components
+// belong in an outlet, and changing sessions must discard cached private pages.
+export const AppRoutes: React.FC = () => {
+  const { user, initialized } = useAppStore();
+  const { pathname } = useLocation();
+  if (!initialized) return null;
 
-  useEffect(() => {
-    initialize();
-  }, [initialize]);
-
-  // Determine where to send logged-in users
   const onboardingComplete = user?.onboardingCompleted ?? true;
+  const destination = !user ? '/auth' : onboardingComplete ? '/tabs/home' : '/onboarding';
+  const appPaths = ['/tabs/home', '/tabs/guardian', '/tabs/speak', '/tabs/routine',
+    '/tabs/insights', '/photo-assistant', '/settings', '/devices'];
+  const allowed = !user ? pathname === '/auth'
+    : !onboardingComplete ? pathname === '/onboarding' : appPaths.includes(pathname);
+
+  if (!allowed) return <Redirect to={destination} />;
+
+  return (
+    <IonRouterOutlet key={`${user?.uid || 'signed-out'}:${onboardingComplete}`}>
+      {!user ? (
+        <Route exact path="/auth" component={AuthPage} />
+      ) : !onboardingComplete ? (
+        <Route exact path="/onboarding" component={OnboardingPage} />
+      ) : [
+        <Route key="tabs" path="/tabs" component={MainTabs} />,
+        <Route key="photo" exact path="/photo-assistant" component={PhotoAssistantPage} />,
+        <Route key="settings" exact path="/settings" component={SettingsHubPage} />,
+        <Route key="devices" exact path="/devices" component={DeviceManagementPage} />,
+      ]}
+    </IonRouterOutlet>
+  );
+};
+
+export const App: React.FC = () => {
+  const initialize = useAppStore((state) => state.initialize);
+  useEffect(() => initialize(), [initialize]);
 
   return (
     <IonApp>
       <IonReactRouter>
-        <IonRouterOutlet>
-          {!user ? (
-            <>
-              <Route exact path="/auth" component={AuthPage} />
-              <Route>
-                <Redirect to="/auth" />
-              </Route>
-            </>
-          ) : (
-            <>
-              {/* Parent onboarding wizard — shown once after first sign-in */}
-              <Route exact path="/onboarding" component={OnboardingPage} />
-              <Route path="/tabs" component={MainTabs} />
-              <Route exact path="/photo-assistant" component={PhotoAssistantPage} />
-              <Route exact path="/settings" component={SettingsHubPage} />
-              <Route exact path="/devices" component={DeviceManagementPage} />
-              <Route exact path="/auth">
-                <Redirect to="/tabs/home" />
-              </Route>
-              <Route exact path="/">
-                <Redirect to={onboardingComplete ? '/tabs/home' : '/onboarding'} />
-              </Route>
-            </>
-          )}
-        </IonRouterOutlet>
+        <AppRoutes />
       </IonReactRouter>
     </IonApp>
   );
