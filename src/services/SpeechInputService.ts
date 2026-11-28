@@ -127,6 +127,10 @@ export class SpeechInputService {
     onError: (message: string) => void,
     onEnd: () => void
   ): boolean {
+    if (!consentService.hasConsent('externalVoiceTranscription')) {
+      onError('Allow external voice transcription before using browser speech recognition. You can type instead.');
+      return false;
+    }
     if (this.isPausedForTts) {
       onError('Microphone paused while voice response is playing to prevent audio feedback.');
       return false;

@@ -10,7 +10,7 @@ import {
 import { getStorage, connectStorageEmulator, type FirebaseStorage } from 'firebase/storage';
 import { getFunctions, connectFunctionsEmulator, type Functions } from 'firebase/functions';
 import { getRemoteConfig, type RemoteConfig } from 'firebase/remote-config';
-import { initializeAppCheck, ReCaptchaV3Provider, type AppCheck } from 'firebase/app-check';
+import { initializeAppCheck, ReCaptchaV3Provider, getToken, type AppCheck } from 'firebase/app-check';
 import { getMessaging, type Messaging } from 'firebase/messaging';
 
 const firebaseConfig = {
@@ -40,7 +40,7 @@ let functions: Functions | null = null;
 let remoteConfig: RemoteConfig | null = null;
 let appCheck: AppCheck | null = null;
 let messaging: Messaging | null = null;
-let emulatorsConnected = false;
+const emulatorsConnected = new Set<string>();
 
 export function getFirebaseApp(): FirebaseApp | null {
   if (!isFirebaseConfigured()) {
@@ -71,9 +71,10 @@ export function getFirebaseDb(): Firestore | null {
         localCache: persistentLocalCache({
           tabManager: persistentMultipleTabManager(),
         }),
+        ignoreUndefinedProperties: true,
       });
     } catch {
-      db = initializeFirestore(firebaseApp, {});
+      db = initializeFirestore(firebaseApp, { ignoreUndefinedProperties: true });
     }
     maybeConnectEmulators();
   }
@@ -122,6 +123,10 @@ export function initFirebaseAppCheck(): AppCheck | null {
     return null;
   }
   if (!appCheck) {
+    // Boolean debug mode generates a per-browser token; no token is bundled.
+    if (import.meta.env.DEV && import.meta.env.VITE_APPCHECK_DEBUG === 'true') {
+      (self as unknown as { FIREBASE_APPCHECK_DEBUG_TOKEN: boolean }).FIREBASE_APPCHECK_DEBUG_TOKEN = true;
+    }
     appCheck = initializeAppCheck(firebaseApp, {
       provider: new ReCaptchaV3Provider(siteKey),
       isTokenAutoRefreshEnabled: true,
@@ -144,13 +149,41 @@ export function getFirebaseMessaging(): Messaging | null {
   return messaging;
 }
 
-function maybeConnectEmulators(): void {
-  if (emulatorsConnected || import.meta.env.VITE_USE_FIREBASE_EMULATORS !== 'true') {
-    return;
+export async function verifyAppCheck(): Promise<{ verified: boolean; message: string }> {
+  let timeoutId: ReturnType<typeof setTimeout> | undefined;
+  try {
+    const check = initFirebaseAppCheck();
+    if (!check) return { verified: false, message: 'App Check is not configured. Set the reCAPTCHA site key and register the app in Firebase.' };
+    await Promise.race([
+      getToken(check, true),
+      new Promise<never>((_, reject) => {
+        timeoutId = setTimeout(() => reject(new Error('App Check verification timed out. Check your domain registration and network.')), 15000);
+      }),
+    ]);
+    return { verified: true, message: 'App Check token verified. No token is displayed or stored in the report.' };
+  } catch (error) {
+    return { verified: false, message: error instanceof Error ? error.message : 'App Check verification failed.' };
+  } finally {
+    clearTimeout(timeoutId);
   }
-  emulatorsConnected = true;
-  if (auth) connectAuthEmulator(auth, 'http://127.0.0.1:9099', { disableWarnings: true });
-  if (db) connectFirestoreEmulator(db, '127.0.0.1', 8080);
-  if (storage) connectStorageEmulator(storage, '127.0.0.1', 9199);
-  if (functions) connectFunctionsEmulator(functions, '127.0.0.1', 5001);
+}
+
+function maybeConnectEmulators(): void {
+  if (import.meta.env.VITE_USE_FIREBASE_EMULATORS !== 'true') return;
+  if (auth && !emulatorsConnected.has('auth')) {
+    connectAuthEmulator(auth, 'http://127.0.0.1:9099', { disableWarnings: true });
+    emulatorsConnected.add('auth');
+  }
+  if (db && !emulatorsConnected.has('db')) {
+    connectFirestoreEmulator(db, '127.0.0.1', 8080);
+    emulatorsConnected.add('db');
+  }
+  if (storage && !emulatorsConnected.has('storage')) {
+    connectStorageEmulator(storage, '127.0.0.1', 9199);
+    emulatorsConnected.add('storage');
+  }
+  if (functions && !emulatorsConnected.has('functions')) {
+    connectFunctionsEmulator(functions, '127.0.0.1', 5001);
+    emulatorsConnected.add('functions');
+  }
 }

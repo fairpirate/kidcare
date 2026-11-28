@@ -5,7 +5,8 @@ const CONSENT_KEY = 'consent_state';
 
 export const DEFAULT_CONSENT_STATE: ConsentState = {
   externalVoiceTranscription: false,
-  cloudAiFallback: true,
+  cloudAiFallback: false,
+  cloudAiConsentVersion: 1,
   cameraMonitoring: false,
   incidentPhotoCapture: true,
   incidentPhotoCloudUpload: false, // Never upload incident photos by default
@@ -16,7 +17,14 @@ export const DEFAULT_CONSENT_STATE: ConsentState = {
 
 export class ConsentService {
   getConsent(): ConsentState {
-    return localStorageService.get<ConsentState>(CONSENT_KEY, DEFAULT_CONSENT_STATE);
+    const saved = localStorageService.get<ConsentState>(CONSENT_KEY, DEFAULT_CONSENT_STATE);
+    // Older versions enabled cloud by default. Require a new explicit choice.
+    if (saved.cloudAiFallback && saved.cloudAiConsentVersion !== 1) {
+      const migrated = { ...saved, cloudAiFallback: false, cloudAiConsentVersion: 1 };
+      localStorageService.set(CONSENT_KEY, migrated);
+      return migrated;
+    }
+    return saved;
   }
 
   updateConsent(partial: Partial<ConsentState>): ConsentState {
@@ -24,6 +32,7 @@ export class ConsentService {
     const updated: ConsentState = {
       ...current,
       ...partial,
+      ...(partial.cloudAiFallback !== undefined ? { cloudAiConsentVersion: 1 } : {}),
       updatedAt: new Date().toISOString(),
     };
     localStorageService.set(CONSENT_KEY, updated);

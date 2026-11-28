@@ -32,7 +32,7 @@ export type HybridInferenceMode =
   | 'PREFER_IN_CLOUD'
   | 'ONLY_IN_CLOUD';
 
-export type ExecutionSource = 'on_device' | 'cloud' | 'deterministic_local' | 'unavailable';
+export type ExecutionSource = 'on_device' | 'cloud' | 'deterministic_local' | 'unknown' | 'unavailable';
 
 export type SpeechProviderType =
   | 'wispr_flow_api'
@@ -264,6 +264,7 @@ export interface VoiceSettings {
 export interface ConsentState {
   externalVoiceTranscription: boolean;
   cloudAiFallback: boolean;
+  cloudAiConsentVersion?: number;
   cameraMonitoring: boolean;
   incidentPhotoCapture: boolean;
   incidentPhotoCloudUpload: boolean;

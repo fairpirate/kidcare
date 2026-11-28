@@ -19,7 +19,7 @@ import App from './App';
 import { initFirebaseAppCheck, getFirebaseRemoteConfig } from './config/firebase';
 import { fetchAndActivate } from 'firebase/remote-config';
 
-initFirebaseAppCheck();
+try { initFirebaseAppCheck(); } catch (error) { console.warn('App Check initialization failed:', error); }
 
 // Bootstrap Firebase Remote Config — applies feature flags before first render
 (async () => {
@@ -27,7 +27,6 @@ initFirebaseAppCheck();
     const rc = getFirebaseRemoteConfig();
     if (rc) {
       await fetchAndActivate(rc);
-      console.info('[RemoteConfig] Activated');
     }
   } catch (err) {
     console.warn('[RemoteConfig] fetchAndActivate failed (offline or unconfigured):', err);
