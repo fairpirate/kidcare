@@ -1,0 +1,29 @@
+# Dependencies
+node_modules/
+
+# Build output and test coverage
+dist/
+/functions/lib/
+*.tsbuildinfo
+coverage/
+.vite/
+
+# Local environment and credentials (keep templates in Git)
+.env
+.env.*
+!.env.example
+!.env.*.example
+.aws/
+/functions/.runtimeconfig.json
+
+# Firebase cache and local logs
+.firebase/
+*.log
+
+# OS and editor files
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+*.swp
+*.swo
