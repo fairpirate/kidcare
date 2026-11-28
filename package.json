@@ -1,7 +1,7 @@
 {
   "name": "kidscare-ai",
   "version": "1.0.0",
-  "description": "KidsCare AI — Intelligent care. Safer surroundings. Happier childhood.",
+  "description": "KidsCare AI \u2014 Intelligent care. Safer surroundings. Happier childhood.",
   "type": "module",
   "scripts": {
     "dev": "vite",
@@ -10,11 +10,14 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "typecheck": "tsc --noEmit",
-    "lint": "eslint src"
+    "lint": "eslint src",
+    "test:rules": "firebase emulators:exec --project demo-kidscare --only auth,firestore,storage \"node scripts/rules-smoke.mjs\"",
+    "check": "npm run typecheck && npm run lint && npm test && npm run build",
+    "test:browser": "node scripts/browser-smoke.mjs"
   },
   "keywords": [],
   "author": "",
-  "license": "ISC",
+  "license": "MIT",
   "dependencies": {
     "@capacitor/camera": "^7.0.5",
     "@capacitor/core": "^7.6.11",
