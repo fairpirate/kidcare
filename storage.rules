@@ -1,0 +1,43 @@
+rules_version = '2';
+
+service firebase.storage {
+  match /b/{bucket}/o {
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isFamilyMember(familyId) {
+      return isSignedIn() &&
+        firestore.exists(/databases/(default)/documents/families/$(familyId)/familyMembers/$(request.auth.uid)) &&
+        firestore.get(/databases/(default)/documents/families/$(familyId)/familyMembers/$(request.auth.uid)).data.status == 'active';
+    }
+
+    function isParentOrOwner(familyId) {
+      return isFamilyMember(familyId) &&
+        firestore.get(/databases/(default)/documents/families/$(familyId)/familyMembers/$(request.auth.uid)).data.role in ['owner', 'parent'];
+    }
+
+    function isValidImageUpload() {
+      return request.resource.size < 5 * 1024 * 1024 &&
+        request.resource.contentType.matches('image/(jpeg|png|webp)');
+    }
+
+    // Family-scoped consented incident photos and child avatars
+    match /families/{familyId}/incidents/{incidentId}/{fileName} {
+      allow read: if isFamilyMember(familyId);
+      allow write: if isFamilyMember(familyId) && isValidImageUpload();
+      allow delete: if isParentOrOwner(familyId);
+    }
+
+    match /families/{familyId}/profiles/{childId}/{fileName} {
+      allow read: if isFamilyMember(familyId);
+      allow write: if isParentOrOwner(familyId) && isValidImageUpload();
+      allow delete: if isParentOrOwner(familyId);
+    }
+
+    // Deny everything else
+    match /{allPaths=**} {
+      allow read, write: if false;
+    }
+  }
+}

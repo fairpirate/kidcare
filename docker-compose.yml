@@ -1,0 +1,54 @@
+services:
+  # KidsCare AI Frontend (Vite dev server with hot-reload)
+  web:
+    build:
+      context: .
+      target: dev
+    container_name: kidscare-ai-web
+    ports:
+      - "5173:5173"
+    volumes:
+      - .:/app
+      - /app/node_modules
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      - CHOKIDAR_USEPOLLING=true
+    restart: unless-stopped
+
+  # Production static bundle served via Nginx (run with: docker compose --profile prod up --build)
+  web-prod:
+    profiles: ["prod"]
+    build:
+      context: .
+      target: prod
+    container_name: kidscare-ai-prod
+    ports:
+      - "8080:80"
+    env_file:
+      - path: .env
+        required: false
+    restart: unless-stopped
+
+  # Optional Firebase Emulator Suite (run with: docker compose --profile emulators up)
+  firebase-emulators:
+    profiles: ["emulators"]
+    image: node:24-bookworm-slim
+    container_name: kidscare-ai-emulators
+    working_dir: /app
+    volumes:
+      - .:/app
+      - /app/node_modules
+    ports:
+      - "4000:4000" # Emulator UI
+      - "9099:9099" # Auth
+      - "8080:8080" # Firestore
+      - "9199:9199" # Storage
+      - "5001:5001" # Functions
+      - "5000:5000" # Hosting
+    command: >
+      sh -c "apt-get update && apt-get install -y --no-install-recommends openjdk-17-jre-headless &&
+             npm install -g firebase-tools &&
+             firebase emulators:start --project demo-kidscare-ai"
+    restart: unless-stopped

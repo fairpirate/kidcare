@@ -1,0 +1,124 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isSelf(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function memberDoc(familyId) {
+      return get(/databases/$(database)/documents/families/$(familyId)/familyMembers/$(request.auth.uid));
+    }
+
+    function isFamilyMember(familyId) {
+      return isSignedIn() &&
+        exists(/databases/$(database)/documents/families/$(familyId)/familyMembers/$(request.auth.uid)) &&
+        memberDoc(familyId).data.status == 'active';
+    }
+
+    function hasRole(familyId, roles) {
+      return isFamilyMember(familyId) && memberDoc(familyId).data.role in roles;
+    }
+
+    function isParentOrOwner(familyId) {
+      return hasRole(familyId, ['owner', 'parent']);
+    }
+
+    function canWriteCareData(familyId) {
+      return hasRole(familyId, ['owner', 'parent', 'authorized_caregiver']);
+    }
+
+    // User profile documents
+    match /users/{userId} {
+      allow read, write: if isSelf(userId);
+    }
+
+    // Family root and scoped subcollections
+    match /families/{familyId} {
+      allow read: if isFamilyMember(familyId);
+      allow create: if isSignedIn() && request.resource.data.ownerId == request.auth.uid;
+      allow update: if isParentOrOwner(familyId);
+      allow delete: if hasRole(familyId, ['owner']);
+
+      match /familyMembers/{memberId} {
+        allow read: if isFamilyMember(familyId) || isSelf(memberId);
+        allow create: if isSelf(memberId) || isParentOrOwner(familyId);
+        allow update: if isParentOrOwner(familyId);
+        allow delete: if isParentOrOwner(familyId) || isSelf(memberId);
+      }
+
+      match /childProfiles/{childId} {
+        allow read: if isFamilyMember(familyId);
+        allow create, update, delete: if isParentOrOwner(familyId);
+      }
+
+      match /careEvents/{eventId} {
+        allow read: if isFamilyMember(familyId);
+        allow create, update: if canWriteCareData(familyId);
+        allow delete: if isParentOrOwner(familyId);
+      }
+
+      match /routines/{routineId} {
+        allow read: if isFamilyMember(familyId);
+        allow create, update: if canWriteCareData(familyId);
+        allow delete: if isParentOrOwner(familyId);
+      }
+
+      match /reminders/{reminderId} {
+        allow read: if isFamilyMember(familyId);
+        allow create, update: if canWriteCareData(familyId);
+        allow delete: if isParentOrOwner(familyId);
+      }
+
+      match /activityPlans/{planId} {
+        allow read: if isFamilyMember(familyId);
+        allow create, update: if canWriteCareData(familyId);
+        allow delete: if isParentOrOwner(familyId);
+      }
+
+      match /safetyIncidents/{incidentId} {
+        allow read: if isFamilyMember(familyId);
+        allow create, update: if canWriteCareData(familyId);
+        allow delete: if isParentOrOwner(familyId);
+      }
+
+      match /monitoringSessions/{sessionId} {
+        allow read: if isFamilyMember(familyId);
+        allow create, update: if canWriteCareData(familyId);
+        allow delete: if isParentOrOwner(familyId);
+      }
+
+      match /devices/{deviceId} {
+        allow read: if isFamilyMember(familyId);
+        allow create, update: if canWriteCareData(familyId);
+        allow delete: if isParentOrOwner(familyId);
+      }
+
+      match /notificationPreferences/{prefId} {
+        allow read: if isFamilyMember(familyId);
+        allow write: if isSelf(prefId) || isParentOrOwner(familyId);
+      }
+
+      match /consentRecords/{consentId} {
+        allow read: if isFamilyMember(familyId);
+        allow create, update: if isParentOrOwner(familyId);
+        allow delete: if hasRole(familyId, ['owner']);
+      }
+
+      match /auditEvents/{auditId} {
+        allow read: if isParentOrOwner(familyId);
+        allow create: if isFamilyMember(familyId);
+        allow update, delete: if false;
+      }
+    }
+
+    // Deny all other access by default
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

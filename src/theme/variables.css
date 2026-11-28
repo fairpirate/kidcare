@@ -1,0 +1,87 @@
+/* KidsCare AI — Warm, Soft Mint, Cream, Pastel Lavender & Soft Blue Theme */
+:root {
+  --ion-font-family: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+
+  /* Primary: Soft Mint Green */
+  --ion-color-primary: #3b9b77;
+  --ion-color-primary-rgb: 59, 155, 119;
+  --ion-color-primary-contrast: #ffffff;
+  --ion-color-primary-contrast-rgb: 255, 255, 255;
+  --ion-color-primary-shade: #348869;
+  --ion-color-primary-tint: #4fa585;
+
+  /* Secondary: Soft Blue */
+  --ion-color-secondary: #4c86c6;
+  --ion-color-secondary-rgb: 76, 134, 198;
+  --ion-color-secondary-contrast: #ffffff;
+  --ion-color-secondary-contrast-rgb: 255, 255, 255;
+  --ion-color-secondary-shade: #4376ae;
+  --ion-color-secondary-tint: #5e92cc;
+
+  /* Tertiary: Pastel Lavender */
+  --ion-color-tertiary: #7f6eb8;
+  --ion-color-tertiary-rgb: 127, 110, 184;
+  --ion-color-tertiary-contrast: #ffffff;
+  --ion-color-tertiary-contrast-rgb: 255, 255, 255;
+  --ion-color-tertiary-shade: #7061a2;
+  --ion-color-tertiary-tint: #8c7dbf;
+
+  /* Semantic colors */
+  --ion-color-success: #2f9e66;
+  --ion-color-warning: #d9822b;
+  --ion-color-danger: #d9434e;
+  --ion-color-medium: #64748b;
+  --ion-color-light: #f4f7f5;
+
+  /* Surface tokens */
+  --kc-bg-cream: #fcfaf5;
+  --kc-bg-mint-soft: #eaf6f0;
+  --kc-bg-lavender-soft: #f1eefb;
+  --kc-bg-blue-soft: #ebf3fc;
+  --kc-card-bg: #ffffff;
+  --kc-border: #e3ebe6;
+  --kc-text-primary: #1e293b;
+  --kc-text-secondary: #526071;
+
+  --ion-background-color: var(--kc-bg-cream);
+  --ion-text-color: var(--kc-text-primary);
+  --ion-card-background: var(--kc-card-bg);
+  --ion-toolbar-background: rgba(252, 250, 245, 0.92);
+  --ion-tab-bar-background: rgba(255, 255, 255, 0.96);
+}
+
+@media (prefers-color-scheme: dark) {
+  body:not(.light-theme) {
+    --kc-bg-cream: #11181c;
+    --kc-bg-mint-soft: #172822;
+    --kc-bg-lavender-soft: #1e1b2e;
+    --kc-bg-blue-soft: #162231;
+    --kc-card-bg: #1a2429;
+    --kc-border: #2a373d;
+    --kc-text-primary: #f1f5f9;
+    --kc-text-secondary: #94a3b8;
+
+    --ion-background-color: var(--kc-bg-cream);
+    --ion-text-color: var(--kc-text-primary);
+    --ion-card-background: var(--kc-card-bg);
+    --ion-toolbar-background: rgba(17, 24, 28, 0.92);
+    --ion-tab-bar-background: rgba(26, 36, 41, 0.96);
+  }
+}
+
+body.dark-theme {
+  --kc-bg-cream: #11181c;
+  --kc-bg-mint-soft: #172822;
+  --kc-bg-lavender-soft: #1e1b2e;
+  --kc-bg-blue-soft: #162231;
+  --kc-card-bg: #1a2429;
+  --kc-border: #2a373d;
+  --kc-text-primary: #f1f5f9;
+  --kc-text-secondary: #94a3b8;
+
+  --ion-background-color: var(--kc-bg-cream);
+  --ion-text-color: var(--kc-text-primary);
+  --ion-card-background: var(--kc-card-bg);
+  --ion-toolbar-background: rgba(17, 24, 28, 0.92);
+  --ion-tab-bar-background: rgba(26, 36, 41, 0.96);
+}
