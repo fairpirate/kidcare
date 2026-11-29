@@ -1,3 +1,4 @@
+import { AsyncStatus } from '../components/AsyncStatus';
 import React, { useState } from 'react';
 import {
   IonPage,
@@ -180,6 +181,7 @@ export const AuthPage: React.FC = () => {
                 Continue with Google
               </IonButton>
 
+              {busy && <AsyncStatus message="Connecting securely. Please wait…" />}
               {statusMessage && (
                 <IonText color="success">
                   <p style={{ marginTop: '10px' }}>{statusMessage}</p>

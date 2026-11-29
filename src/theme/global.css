@@ -91,3 +91,29 @@ body.high-contrast .kc-card {
   border-width: 2px;
   border-color: var(--ion-color-primary);
 }
+/* Shared typography for model replies, plans, stories, and photo findings. */
+.kc-ai-response {
+  font-size: 0.95rem;
+  line-height: 1.65;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.kc-ai-response > :first-child { margin-top: 0; }
+.kc-ai-response > :last-child { margin-bottom: 0; }
+.kc-ai-response p { margin: 0 0 0.85em; }
+.kc-ai-response h1,
+.kc-ai-response h2,
+.kc-ai-response h3,
+.kc-ai-response h4,
+.kc-ai-response h5,
+.kc-ai-response h6 { margin: 1.1em 0 0.5em; font-size: 1.08em; font-weight: 700; line-height: 1.4; }
+.kc-ai-response ul,
+.kc-ai-response ol { padding-left: 1.5em; margin: 0.5em 0 1em; }
+.kc-ai-response li { margin-bottom: 0.45em; }
+.kc-ai-response li > p { margin-bottom: 0.4em; }
+.kc-ai-response li > ul,
+.kc-ai-response li > ol { margin-bottom: 0.5em; }
+.kc-ai-response blockquote { margin: 1em 0; padding-left: 1em; border-left: 3px solid var(--kc-border); }
+.kc-ai-response pre { overflow-x: auto; padding: 0.75em; border-radius: 8px; background: var(--kc-bg-cream); white-space: pre; }
+.kc-ai-response code { font-size: 0.9em; }

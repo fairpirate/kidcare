@@ -86,6 +86,56 @@ try {
   await wait(textIncludes('Timeline'));
   await wait(textIncludes('Meal / Food'));
   console.log('PASS saved records persist into timeline');
+  await evaluate(`(()=>{const segment=[...(${visiblePage}).querySelectorAll('ion-segment')][0];segment.value='assistant';segment.dispatchEvent(new CustomEvent('ionChange',{detail:{value:'assistant'},bubbles:true}))})()`);
+  await wait(textIncludes('Ask KidsCare AI'));
+  await input('Your Question', 'Suggest a 15-minute calming evening activity before bedtime.');
+  // Delay the service so the progress and duplicate-submit behavior are observable.
+  await evaluate(`(async()=>{
+    const {hybridAIService}=await import('/src/services/HybridAIService.ts');
+    globalThis.__originalGenerate=hybridAIService.generateText;
+    globalThis.__assistantCalls=0;
+    hybridAIService.generateText=request=>{globalThis.__assistantCalls++;return new Promise(resolve=>{globalThis.__finishAssistant=resolve;request.signal?.addEventListener('abort',()=>resolve({text:'',source:'unavailable',error:'AI request cancelled.',latencyMs:20}),{once:true})})};
+  })()`);
+  await click('Ask KidsCare AI');
+  await wait(textIncludes('Thinking about your question'));
+  assert.equal(await evaluate(`([...(${visiblePage}).querySelectorAll('ion-button')].find(e=>e.textContent.includes('Thinking…'))).disabled`), true);
+  assert.equal(await evaluate(`Boolean((${visiblePage}).querySelector('[role="status"] ion-spinner'))`), true);
+  await evaluate(`globalThis.__finishAssistant({text:'',source:'unavailable',latencyMs:20,error:'On-device AI is unavailable. Allow cloud AI to continue.'})`);
+  await wait(textIncludes('On-device AI is unavailable. Allow cloud AI to continue.'));
+  assert.equal(await evaluate(`(${visiblePage}).textContent.includes('connect Firebase AI for full generative replies')`), false);
+  assert.equal(await evaluate(`(${visiblePage}).textContent.includes('Thinking about your question')`), false);
+  await click('Ask KidsCare AI');
+  await wait(textIncludes('Thinking about your question'));
+  await evaluate(`globalThis.__finishAssistant(${JSON.stringify({"text": "## Calm bedtime\n\n1. **Picture books:** Try five minutes of picture books.\n2. *Quiet songs* for five minutes.\n3. Five minutes of cuddles.", "source": "cloud", "latencyMs": 20})})`);
+  await wait(textIncludes('five minutes of picture books'));
+  await wait(textIncludes('Source: Cloud AI'));
+  assert.equal(await evaluate(`Boolean((${visiblePage}).querySelector('.kc-ai-response h2'))`), true);
+  assert.equal(await evaluate(`(${visiblePage}).querySelectorAll('.kc-ai-response ol > li').length`), 3);
+  assert.equal(await evaluate(`(${visiblePage}).querySelector('.kc-ai-response strong')?.textContent`), 'Picture books:');
+
+  assert.equal(await evaluate('globalThis.__assistantCalls'), 2);
+  await click('Ask KidsCare AI');
+  await wait(textIncludes('Still working on your answer'));
+  await click('Cancel request');
+  await wait(textIncludes('AI request cancelled.'));
+  assert.equal(await evaluate(`(${visiblePage}).textContent.includes('Still working on your answer')`), false);
+
+  await evaluate(`(()=>{const segment=[...(${visiblePage}).querySelectorAll('ion-segment')][0];segment.value='learn_stories';segment.dispatchEvent(new CustomEvent('ionChange',{detail:{value:'learn_stories'},bubbles:true}))})()`);
+  await wait(textIncludes('Generate Weekly Learning Plan'));
+  await click('Generate Weekly Learning Plan');
+  await wait(textIncludes('Creating a weekly learning plan'));
+  await click('Cancel request');
+  await wait(textIncludes('AI request cancelled.'));
+  assert.equal(await evaluate(`(${visiblePage}).textContent.includes('Offline Age-Adapted Plan')`), false);
+  await click('Generate Positive Story');
+  await wait(textIncludes('Writing your bedtime story'));
+  await click('Cancel request');
+  await wait(textIncludes('AI request cancelled.'));
+  assert.equal(await evaluate(`(${visiblePage}).textContent.includes('Tale for')`), false);
+  console.log('PASS learning plan and bedtime story cancellation without fallback results');
+  await evaluate(`(async()=>{const {hybridAIService}=await import('/src/services/HybridAIService.ts');hybridAIService.generateText=globalThis.__originalGenerate})()`);
+  console.log('PASS assistant progress, unavailable reason, retry, and readable source labels (stubbed AI)');
+
   await navigate('/settings');
   await wait(textIncludes('Verify cloud AI'));
   assert.equal(await evaluate(`([...(${visiblePage}).querySelectorAll('ion-button')].find(e=>e.textContent.includes('Verify cloud AI'))).disabled`), true);

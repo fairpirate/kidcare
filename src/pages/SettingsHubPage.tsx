@@ -1,3 +1,4 @@
+import { AsyncStatus } from '../components/AsyncStatus';
 import React, { useEffect, useState } from 'react';
 import {
   IonPage,
@@ -160,7 +161,8 @@ export const SettingsHubPage: React.FC = () => {
           <HybridAIControls showVerification />
           <p role="status">{pendingSyncCount} records waiting to sync.</p>
           {syncError && <IonText color="danger"><p role="alert">Family sync: {syncError}</p></IonText>}
-          <IonButton fill="outline" onClick={() => void flushSyncQueue()}>Sync care records</IonButton>
+          {actionBusy && <AsyncStatus message="Saving changes. Please wait…" />}
+          <IonButton disabled={actionBusy} fill="outline" onClick={() => void runAction(flushSyncQueue)}>Sync care records</IonButton>
           {actionError && <IonText color="danger"><p role="alert">{actionError}</p></IonText>}
           {/* Child Profiles */}
           <IonCard className="kc-card">
@@ -409,6 +411,7 @@ export const SettingsHubPage: React.FC = () => {
               <IonCardSubtitle>Honest runtime capability report</IonCardSubtitle>
             </IonCardHeader>
             <IonCardContent>
+              {!diag && <AsyncStatus message="Loading system diagnostics…" />}
               {diag && (
                 <div style={{ fontSize: '0.88rem', lineHeight: 1.7 }}>
                   <div>• Browser On-Device Prompt API: <strong>{String(diag.ai.browserPromptApiAvailable)}</strong></div>
@@ -424,6 +427,7 @@ export const SettingsHubPage: React.FC = () => {
           </IonCard>
 
           <p>Deleting a sign-in account clears this family’s local records on this browser. Shared cloud records are retained; this does not erase the family’s cloud data.</p>
+          {loggingOut && <AsyncStatus message="Updating your account. Please wait…" />}
           <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap', marginBottom: '24px' }}>
             <IonButton
               color="medium"

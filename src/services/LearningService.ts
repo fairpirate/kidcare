@@ -7,7 +7,7 @@ export class LearningService {
     return AGE_LEARNING_LIBRARY.filter((a) => a.ageGroup === child.ageGroup);
   }
 
-  async generateWeeklyPlan(child: ChildProfile): Promise<{
+  async generateWeeklyPlan(child: ChildProfile, signal?: AbortSignal): Promise<{
     planText: string;
     source: string;
   }> {
@@ -20,9 +20,10 @@ export class LearningService {
     const res = await hybridAIService.generateText({
       prompt,
       mode: 'PREFER_IN_CLOUD',
-      timeoutMs: 15000,
+      signal,
     });
 
+    signal?.throwIfAborted();
     if (res.text && res.source !== 'unavailable') {
       return { planText: res.text, source: res.source };
     }
@@ -41,7 +42,8 @@ export class StoryService {
   async generateStory(
     child: ChildProfile,
     theme: string,
-    language: SupportedLanguage
+    language: SupportedLanguage,
+    signal?: AbortSignal
   ): Promise<StoryItem> {
     const prompt = [
       `Write a gentle, positive, age-appropriate bedtime story (120-160 words) for a ${child.ageYears}-year-old named ${child.nickname || child.displayName}.`,
@@ -53,9 +55,10 @@ export class StoryService {
     const res = await hybridAIService.generateText({
       prompt,
       mode: 'PREFER_ON_DEVICE',
-      timeoutMs: 15000,
+      signal,
     });
 
+    signal?.throwIfAborted();
     const fallbackContent: Record<SupportedLanguage, string> = {
       en: `Once upon a time, ${child.nickname || child.displayName} found a tiny paper boat by the garden stream. With kindness and teamwork, the little boat carried a ladybug safely across to a sunny leaf.`,
       ta: `ஒரு சிறிய தோட்டத்தில் ${child.nickname || child.displayName} ஒரு காகிதக் கப்பலைக் கண்டார். அன்பும் உதவியும் சேர்ந்து ஒரு சிறிய வண்டு பாதுகாப்பாக இலையை அடைய உதவியது.`,

@@ -16,6 +16,14 @@ npm run dev
 
 Open the local URL and select **Launch Hackathon Demo Mode**. Synthetic profiles let you use care logging, timelines, routines, profiles, and local health notes without an account. No real child information is needed. Manual entry and the rule-based care parser work without Firebase configuration. A demo fallback is **not proof of generative AI**.
 
+To run the application with the Firebase services configured in `.env`:
+
+```sh
+npm start
+```
+
+Open http://127.0.0.1:5173. Keep `VITE_USE_FIREBASE_EMULATORS=false` to use the deployed Firebase backend. Cloud Functions run on Firebase and do not need a separate local process. Press Ctrl+C to stop the app. Production App Check keys require an allowed domain; for localhost, follow the App Check debug-token setup in [the judging instructions](docs/JUDGING_GUIDE.md).
+
 For actual AI, replace the example Firebase configuration, configure App Check, and follow [the judging instructions](docs/JUDGING_GUIDE.md). In **Settings**, use **Enable on-device AI**, **Verify on-device AI**, **Verify cloud AI**, and **Verify App Check** to check the live environment. Cloud AI starts off and requires an explicit opt-in. Preparation displays download progress; inference results report the SDK's actual source.
 
 ## What works

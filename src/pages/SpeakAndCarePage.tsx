@@ -1,3 +1,7 @@
+import { AIResponse } from '../components/AIResponse';
+import { useAIRequest } from '../hooks/useAIRequest';
+import { AIRequestStatus } from '../components/AIRequestStatus';
+import { AsyncStatus } from '../components/AsyncStatus';
 import React, { useEffect, useRef, useState } from 'react';
 import {
   IonPage,
@@ -56,6 +60,7 @@ const CATEGORIES: CareEventCategory[] = [
 export const SpeakAndCarePage: React.FC = () => {
   const { user, children, selectedChildId, addCareEvent, voiceSettings, consent, updateConsent } = useAppStore();
   const child = children.find((c) => c.id === selectedChildId) || children[0];
+  const aiRequest = useAIRequest(child?.id);
 
   const activeChildRef = useRef(child?.id);
   activeChildRef.current = child?.id;
@@ -64,6 +69,7 @@ export const SpeakAndCarePage: React.FC = () => {
   const [isListening, setIsListening] = useState(false);
   const [speechError, setSpeechError] = useState<string | null>(null);
   const [extracting, setExtracting] = useState(false);
+  const [requestingMic, setRequestingMic] = useState(false);
   const [saving, setSaving] = useState(false);
   const [fallbackReason, setFallbackReason] = useState<string | null>(null);
   const [extracted, setExtracted] = useState<ExtractedCareRecord[]>([]);
@@ -91,6 +97,9 @@ export const SpeakAndCarePage: React.FC = () => {
       setSpeechError('Allow external voice transcription below, or type your care note.');
       return;
     }
+    if (requestingMic) return;
+    setRequestingMic(true);
+    try {
     const perm = await speechInputService.requestMicrophonePermission();
     if (perm !== 'granted') {
       setSpeechError('Microphone permission denied. Please allow microphone access or use Wispr Flow external dictation.');
@@ -107,20 +116,26 @@ export const SpeakAndCarePage: React.FC = () => {
       () => setIsListening(false)
     );
     setIsListening(started);
+    } catch (error) {
+      setSpeechError(error instanceof Error ? error.message : 'Could not start the microphone.');
+    } finally { setRequestingMic(false); }
   };
 
   const handleExtract = async () => {
-    if (!child || !transcript.trim()) return;
+    if (!child || !transcript.trim() || extracting) return;
     setExtracting(true);
     setSavedNotice(null);
+    setSpeechError(null);
     try {
-      const result = await hybridAIService.extractCareEvents(transcript, child.displayName, language);
+      const result = await aiRequest.run(signal => hybridAIService.extractCareEvents(transcript, child.displayName, language, signal));
       if (activeChildRef.current !== child.id) return;
       setExtracted(result.records);
       setFallbackReason(result.fallbackReason || null);
       setAiSource(result.source);
       setAiLatencyMs(result.latencyMs);
       setSummaryResponse(result.summaryResponse);
+    } catch (error) {
+      setSpeechError(error instanceof Error ? error.message : 'Could not extract care events. Please retry.');
     } finally {
       setExtracting(false);
     }
@@ -199,6 +214,7 @@ export const SpeakAndCarePage: React.FC = () => {
               </div>
             </IonCardHeader>
             <IonCardContent>
+              {extracting && <AIRequestStatus message="Extracting care events from your note…" onCancel={aiRequest.cancel} />}
               <p style={{ fontSize: '0.84rem', color: 'var(--kc-text-secondary)', marginTop: 0 }}>
                 {wisprStatus.description}
               </p>
@@ -223,6 +239,7 @@ export const SpeakAndCarePage: React.FC = () => {
 
                 <IonButton
                   color={isListening ? 'danger' : 'primary'}
+                  disabled={requestingMic}
                   onClick={handleToggleListening}
                 >
                   <IonIcon icon={isListening ? stopOutline : micOutline} slot="start" />
@@ -242,6 +259,7 @@ export const SpeakAndCarePage: React.FC = () => {
                 </IonButton>
               </div>
 
+              {requestingMic && <AsyncStatus message="Waiting for microphone permission…" />}
               {isListening && (
                 <div className="kc-pill kc-pill-urgent" style={{ marginBottom: '10px' }}>
                   <span className="kc-recording-dot" />
@@ -292,7 +310,7 @@ export const SpeakAndCarePage: React.FC = () => {
                 </div>
               </IonCardHeader>
               <IonCardContent>
-                {summaryResponse && <p>{summaryResponse}</p>}
+                {summaryResponse && <AIResponse text={summaryResponse} />}
                 {fallbackReason && <p role="status">AI unavailable: {fallbackReason} Local rules prepared these records; review them before saving.</p>}
                 {extracted.map((rec, idx) => (
                   <div
@@ -348,9 +366,10 @@ export const SpeakAndCarePage: React.FC = () => {
                   </div>
                 ))}
 
+                {saving && <AsyncStatus message="Saving your reviewed care records…" />}
                 <IonButton expand="block" color="success" onClick={handleConfirmSave} disabled={saving}>
                   <IonIcon icon={checkmarkDoneOutline} slot="start" />
-                  Confirm & Save {extracted.length} Records
+                  {saving ? 'Saving Records…' : `Confirm & Save ${extracted.length} Records`}
                 </IonButton>
               </IonCardContent>
             </IonCard>

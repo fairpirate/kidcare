@@ -1,3 +1,4 @@
+import { AsyncStatus } from '../components/AsyncStatus';
 import React, { useEffect, useRef, useState } from 'react';
 import {
   IonPage,
@@ -82,6 +83,7 @@ export const GuardianMonitorPage: React.FC = () => {
   ]);
   const [drawingPoints, setDrawingPoints] = useState<CameraPoint[]>([]);
   const [showCapabilities, setShowCapabilities] = useState(false);
+  const [startingSound, setStartingSound] = useState(false);
   const [soundActive, setSoundActive] = useState(false);
   const zonesRef = useRef(zones);
   const consentRef = useRef(consent);
@@ -395,6 +397,9 @@ export const GuardianMonitorPage: React.FC = () => {
       setSoundActive(false);
       return;
     }
+    if (startingSound) return;
+    setStartingSound(true);
+    try {
     const ok = await soundEventService.start(
       (rms) => {
         if (!child) return;
@@ -415,6 +420,9 @@ export const GuardianMonitorPage: React.FC = () => {
       (err) => setErrorMsg(err)
     );
     setSoundActive(ok);
+    } catch (error) {
+      setErrorMsg(error instanceof Error ? error.message : 'Could not start sound monitoring.');
+    } finally { setStartingSound(false); }
   };
 
   const childIncidents = child ? incidents.filter((i) => i.childId === child.id) : [];
@@ -471,7 +479,7 @@ export const GuardianMonitorPage: React.FC = () => {
                 {!monitoringActive ? (
                   <IonButton color="primary" disabled={starting} onClick={startMonitoring}>
                     <IonIcon icon={videocamOutline} slot="start" />
-                    Start Monitoring
+                    {starting ? 'Starting Camera…' : 'Start Monitoring'}
                   </IonButton>
                 ) : (
                   <IonButton color="danger" onClick={() => stopMonitoring(false)}>
@@ -483,6 +491,7 @@ export const GuardianMonitorPage: React.FC = () => {
                 <IonButton
                   fill={soundActive ? 'solid' : 'outline'}
                   color={soundActive ? 'warning' : 'secondary'}
+                  disabled={startingSound}
                   onClick={handleToggleSoundMonitor}
                 >
                   <IonIcon icon={volumeMediumOutline} slot="start" />
@@ -497,6 +506,8 @@ export const GuardianMonitorPage: React.FC = () => {
                 </IonToggle>
               </div>
 
+              {startingSound && <AsyncStatus message="Starting local sound monitoring. Allow microphone access when prompted…" />}
+              {starting && <AsyncStatus message="Starting your camera and loading local detection…" />}
               {errorMsg && (
                 <IonText color="danger">
                   <p>{errorMsg}</p>

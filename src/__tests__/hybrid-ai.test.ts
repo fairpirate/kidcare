@@ -83,6 +83,28 @@ describe('Firebase hybrid inference integration contract', () => {
     expect(response.error).toContain('timed out');
   });
 
+  it('allows a slow cloud response beyond the former 15-second cutoff', async () => {
+    vi.useFakeTimers();
+    consentService.updateConsent({ cloudAiFallback: true });
+    sdk.generate.mockImplementation(() => new Promise(resolve => setTimeout(() => resolve({
+      response: { text: () => 'A gentle bedtime story.', inferenceSource: InferenceSource.IN_CLOUD },
+    }), 20000)));
+    const pending = service.generateText({ prompt: 'A fictional bedtime question', mode: 'ONLY_IN_CLOUD' });
+    await vi.advanceTimersByTimeAsync(20000);
+    expect(await pending).toMatchObject({ source: 'cloud', text: 'A gentle bedtime story.' });
+  });
+
+  it('explains an unfinished local download without calling it a cancellation', async () => {
+    vi.useFakeTimers();
+    sdk.initialize.mockReturnValue(new Promise(() => {}));
+    const pending = service.generateText({ prompt: 'A fictional bedtime question', timeoutMs: 1000 });
+    await vi.advanceTimersByTimeAsync(1000);
+    const response = await pending;
+    expect(response.error).toContain('model is still being prepared');
+    expect(response.error).not.toContain('cancelled');
+    expect(sdk.generate).not.toHaveBeenCalled();
+  });
+
   it('reports model download progress and permits retry after a failed initialization', async () => {
     sdk.initialize.mockRejectedValueOnce(new Error('Download interrupted'));
     await expect(service.prepareDeviceModel()).rejects.toThrow('interrupted');

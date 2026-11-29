@@ -1,3 +1,6 @@
+import { AIResponse } from '../components/AIResponse';
+import { useAIRequest } from '../hooks/useAIRequest';
+import { AIRequestStatus } from '../components/AIRequestStatus';
 import React, { useRef, useState } from 'react';
 import {
   IonPage,
@@ -28,6 +31,7 @@ import { SPEECH_PRIORITY } from '../services/AudioPriorityQueue';
 export const PhotoAssistantPage: React.FC = () => {
   const { children, selectedChildId, voiceSettings } = useAppStore();
   const child = children.find((c) => c.id === selectedChildId) || children[0];
+  const aiRequest = useAIRequest(child?.id);
   const imgRef = useRef<HTMLImageElement | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
@@ -61,17 +65,22 @@ export const PhotoAssistantPage: React.FC = () => {
   };
 
   const handleAnalyze = async () => {
-    if (!imgRef.current || !imageBase64) return;
+    const image = imgRef.current;
+    if (!image || !imageBase64) return;
+    if (analyzing) return;
     setAnalyzing(true);
+    setError('');
+    setResult(null);
     try {
-      const res = await photoAnalysisService.analyzePhoto(
-        imgRef.current,
+      const res = await aiRequest.run(signal => photoAnalysisService.analyzePhoto(
+        image,
         imageBase64,
         question,
         child?.ageYears || 2,
         voiceSettings.language,
-        previewUrl?.startsWith('data:image/png') ? 'image/png' : 'image/jpeg'
-      );
+        previewUrl?.startsWith('data:image/png') ? 'image/png' : 'image/jpeg',
+        signal
+      ));
       setResult(res);
       if (voiceSettings.spokenResponsesEnabled) {
         textToSpeechService.speak(res.summary, SPEECH_PRIORITY.CONVERSATIONAL, {
@@ -118,7 +127,8 @@ export const PhotoAssistantPage: React.FC = () => {
                 onChange={handleFileChange}
               />
 
-              <IonButton color="secondary" onClick={() => fileInputRef.current?.click()}>
+              {analyzing && <AIRequestStatus message="Inspecting your photo. The first scan may take longer while detection loads…" onCancel={aiRequest.cancel} />}
+              <IonButton disabled={analyzing} color="secondary" onClick={() => fileInputRef.current?.click()}>
                 <IonIcon icon={cameraOutline} slot="start" />
                 Select or Capture Photo
               </IonButton>
@@ -168,7 +178,7 @@ export const PhotoAssistantPage: React.FC = () => {
                 </div>
               </IonCardHeader>
               <IonCardContent>
-                <p style={{ lineHeight: 1.5 }}>{result.summary}</p>
+                <AIResponse text={result.summary} />
                 {result.detections.length > 0 && (
                   <div style={{ margin: '10px 0' }}>
                     <strong>Local Detections:</strong>{' '}

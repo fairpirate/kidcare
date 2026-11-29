@@ -1,3 +1,6 @@
+import { useAIRequest } from '../hooks/useAIRequest';
+import { AIRequestStatus } from './AIRequestStatus';
+import { AsyncStatus } from './AsyncStatus';
 import React, { useEffect, useState } from 'react';
 import { IonButton, IonCard, IonCardContent, IonCardHeader, IonCardTitle, IonProgressBar, IonToggle } from '@ionic/react';
 import { hybridAIService, type HybridAIResponse } from '../services/HybridAIService';
@@ -13,7 +16,8 @@ export const HybridAIControls: React.FC<{ showVerification?: boolean }> = ({ sho
   const { consent, updateConsent } = useAppStore();
   const [device, setDevice] = useState(hybridAIService.getDeviceState());
   const [preparing, setPreparing] = useState(false);
-  const [busy, setBusy] = useState(false);
+  const request = useAIRequest();
+  const busy = request.busy;
   const [notice, setNotice] = useState('');
   const [check, setCheck] = useState('');
   const [result, setResult] = useState<HybridAIResponse | null>(null);
@@ -27,14 +31,15 @@ export const HybridAIControls: React.FC<{ showVerification?: boolean }> = ({ sho
     finally { setPreparing(false); }
   };
   const verify = async (cloud: boolean) => {
-    setBusy(true);
     setResult(null);
+    setCheck('');
+    setNotice('');
     try {
-      setResult(await hybridAIService.generateText({
+      setResult(await request.run(signal => hybridAIService.generateText({
         prompt: 'Suggest one short, screen-free activity for a fictional three-year-old. Answer in one English sentence.',
-        mode: cloud ? 'ONLY_IN_CLOUD' : 'ONLY_ON_DEVICE', timeoutMs: 30000,
-      }));
-    } finally { setBusy(false); }
+        mode: cloud ? 'ONLY_IN_CLOUD' : 'ONLY_ON_DEVICE', signal,
+      })));
+    } catch (error) { setNotice(error instanceof Error ? error.message : 'Verification failed. Please retry.'); }
   };
 
   return (
@@ -46,6 +51,7 @@ export const HybridAIControls: React.FC<{ showVerification?: boolean }> = ({ sho
           {preparing ? 'Preparing on-device AI…' : 'Enable on-device AI'}
         </IonButton>
         <div role="status" aria-live="polite">
+          {preparing && <AsyncStatus message="Preparing on-device AI. The first download may take several minutes…" />}
           <p>{device.message}</p>
           {device.status === 'downloading' && <><IonProgressBar value={device.progress} /><p>{Math.round(device.progress * 100)}% downloaded</p></>}
           {notice && <p>{notice}</p>}
@@ -59,12 +65,13 @@ export const HybridAIControls: React.FC<{ showVerification?: boolean }> = ({ sho
           <p>Test with a fictional prompt. Results below come directly from Firebase AI Logic; these checks have no rule-based fallback.</p>
           <IonButton disabled={busy || preparing} onClick={() => verify(false)}>Verify on-device AI</IonButton>
           <IonButton disabled={busy || preparing || !consent.cloudAiFallback} onClick={() => verify(true)}>Verify cloud AI</IonButton>
-          <IonButton disabled={busy} fill="outline" onClick={async () => {
-            setBusy(true);
-            try { setCheck((await verifyAppCheck()).message); } finally { setBusy(false); }
+          <IonButton disabled={busy || preparing} fill="outline" onClick={async () => {
+            setCheck(''); setResult(null); setNotice('');
+            try { setCheck((await request.run(() => verifyAppCheck())).message); }
+            catch (error) { setNotice(error instanceof Error ? error.message : 'App Check verification failed.'); }
           }}>Verify App Check</IonButton>
           <div aria-live="polite">
-            {busy && <p>Checking…</p>}
+            {busy && <AIRequestStatus message="Verifying AI connection…" onCancel={request.cancel} />}
             {check && <p>{check}</p>}
             {result && <div data-testid="ai-verification-result">
               <strong>{AI_SOURCE_LABELS[result.source]}</strong>

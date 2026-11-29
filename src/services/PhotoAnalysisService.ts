@@ -18,8 +18,10 @@ export class PhotoAnalysisService {
     question: string,
     childAgeYears: number,
     language: SupportedLanguage = 'en',
-    imageMimeType: 'image/jpeg' | 'image/png' = 'image/jpeg'
+    imageMimeType: 'image/jpeg' | 'image/png' = 'image/jpeg',
+    signal?: AbortSignal
   ): Promise<PhotoAnalysisResult> {
+    signal?.throwIfAborted();
     let detections: RawDetection[] = [];
     try {
       detections = await objectDetectionService.detectImage(imageElement);
@@ -27,6 +29,7 @@ export class PhotoAnalysisService {
       detections = [];
     }
 
+    signal?.throwIfAborted();
     const { hazards } = hazardDetectionService.evaluateDetections(detections, []);
     const localFindings =
       hazards.length > 0
@@ -49,9 +52,10 @@ export class PhotoAnalysisService {
       mode: cloudConsented ? 'PREFER_ON_DEVICE' : 'ONLY_ON_DEVICE',
       imageBase64,
       imageMimeType,
-      timeoutMs: 18000,
+      signal,
     });
 
+    signal?.throwIfAborted();
     if (aiResponse.text && aiResponse.source !== 'unavailable') {
       return {
         summary: aiResponse.text,

@@ -1,3 +1,6 @@
+import { AIResponse } from '../components/AIResponse';
+import { useAIRequest } from '../hooks/useAIRequest';
+import { AIRequestStatus } from '../components/AIRequestStatus';
 import React, { useEffect, useRef, useState } from 'react';
 import {
   IonPage,
@@ -31,6 +34,7 @@ import {
 } from 'ionicons/icons';
 import { ResponsiveContainer, BarChart, Bar, XAxis, YAxis, Tooltip } from 'recharts';
 import { useAppStore } from '../store/useAppStore';
+import { AI_SOURCE_LABELS, HybridAIControls } from '../components/HybridAIControls';
 import { EmptyChildPage } from '../components/EmptyChildPage';
 import { ChildSelectorBar } from '../components/ChildSelectorBar';
 import { careTimelineService } from '../services/CareTimelineService';
@@ -48,6 +52,7 @@ type InsightsTab = 'timeline' | 'nutrition_sleep' | 'health' | 'learn_stories' |
 export const InsightsPage: React.FC = () => {
   const { children, selectedChildId, events, voiceSettings, addCareEvent, user } = useAppStore();
   const child = children.find((c) => c.id === selectedChildId) || children[0];
+  const aiRequest = useAIRequest(child?.id);
 
   const activeChildRef = useRef(child?.id);
   activeChildRef.current = child?.id;
@@ -66,8 +71,10 @@ export const InsightsPage: React.FC = () => {
   const [generatedStory, setGeneratedStory] = useState<StoryItem | null>(null);
 
   const [assistantQuery, setAssistantQuery] = useState('');
-  const [assistantReply, setAssistantReply] = useState<{ text: string; source: string } | null>(null);
-  const [busy, setBusy] = useState(false);
+  const [assistantReply, setAssistantReply] = useState<{ text: string; source: string; error?: string } | null>(null);
+  const [pending, setPending] = useState<'plan' | 'story' | 'assistant' | 'water' | null>(null);
+  const [actionError, setActionError] = useState('');
+  const busy = pending !== null;
 
   useEffect(() => {
     setHealthEntries(child ? healthJournalService.getEntries(child.id) : []);
@@ -111,31 +118,41 @@ export const InsightsPage: React.FC = () => {
   };
 
   const handleGenerateWeeklyPlan = async () => {
-    setBusy(true);
+    if (busy) return;
+    setPending('plan');
+    setActionError('');
     try {
-      const res = await learningService.generateWeeklyPlan(child);
+      const res = await aiRequest.run(signal => learningService.generateWeeklyPlan(child, signal));
       if (activeChildRef.current !== child.id) return;
       setWeeklyPlan(res.planText);
       setPlanSource(res.source);
+    } catch (error) {
+      setActionError(error instanceof Error ? error.message : 'Could not create a learning plan. Please retry.');
     } finally {
-      setBusy(false);
+      setPending(null);
     }
   };
 
   const handleGenerateStory = async () => {
-    setBusy(true);
+    if (busy) return;
+    setPending('story');
+    setActionError('');
     try {
-      const story = await storyService.generateStory(child, storyTheme, storyLang);
+      const story = await aiRequest.run(signal => storyService.generateStory(child, storyTheme, storyLang, signal));
       if (activeChildRef.current !== child.id) return;
       setGeneratedStory(story);
+    } catch (error) {
+      setActionError(error instanceof Error ? error.message : 'Could not create a story. Please retry.');
     } finally {
-      setBusy(false);
+      setPending(null);
     }
   };
 
   const handleAskAssistant = async () => {
-    if (!assistantQuery.trim()) return;
-    setBusy(true);
+    if (!assistantQuery.trim() || busy) return;
+    setPending('assistant');
+    setActionError('');
+    setAssistantReply(null);
     try {
       const prompt = [
         `You are KidsCare AI Parenting Assistant for ${child.displayName} (age ${child.ageYears}).`,
@@ -144,31 +161,34 @@ export const InsightsPage: React.FC = () => {
         `Parent question: """${assistantQuery}"""`,
       ].join('\n');
 
-      const res = await hybridAIService.generateText({
+      const res = await aiRequest.run(signal => hybridAIService.generateText({
         prompt,
         mode: 'PREFER_ON_DEVICE',
-        timeoutMs: 15000,
-      });
+        signal,
+      }));
 
       if (activeChildRef.current !== child.id) return;
       const replyText =
         res.text && res.source !== 'unavailable'
           ? res.text
-          : `For ${child.displayName} (${child.ageGroup} yrs), focus on age-appropriate screen-free play, consistent rest, and safe supervision. (Local fallback response — connect Firebase AI for full generative replies.)`;
+          : 'KidsCare could not generate an answer. Check the AI options above, then try your question again.';
 
       setAssistantReply({
         text: replyText,
-        source: res.source === 'unavailable' ? 'deterministic_local' : res.source,
+        source: res.text ? res.source : 'unavailable',
+        error: res.error || (!res.text ? 'The AI returned an empty response.' : undefined),
       });
 
-      if (voiceSettings.spokenResponsesEnabled) {
+      if (res.text && voiceSettings.spokenResponsesEnabled) {
         textToSpeechService.speak(replyText, SPEECH_PRIORITY.CONVERSATIONAL, {
           language: voiceSettings.language,
           cooldownMs: 500,
         });
       }
+    } catch (error) {
+      setActionError(error instanceof Error ? error.message : 'Could not get an answer. Please retry.');
     } finally {
-      setBusy(false);
+      setPending(null);
     }
   };
 
@@ -206,6 +226,8 @@ export const InsightsPage: React.FC = () => {
               <IonLabel>AI Assistant</IonLabel>
             </IonSegmentButton>
           </IonSegment>
+
+          {actionError && <p role="alert">{actionError}</p>}
 
           {tab === 'timeline' && (
             <IonCard className="kc-card">
@@ -265,8 +287,11 @@ export const InsightsPage: React.FC = () => {
                     size="small"
                     fill="outline"
                     style={{ marginTop: '10px' }}
-                    onClick={() =>
-                      void addCareEvent({
+                    disabled={busy}
+                    onClick={async () => {
+                      setPending('water');
+                      setActionError('');
+                      try { await addCareEvent({
                         familyId: child.familyId,
                         childId: child.id,
                         category: 'water',
@@ -278,10 +303,12 @@ export const InsightsPage: React.FC = () => {
                         createdByName: user?.displayName || 'Parent',
                         source: 'manual',
                         isPrivate: false,
-                      })
-                    }
+                      }); } catch (error) {
+                        setActionError(error instanceof Error ? error.message : 'Could not save water intake.');
+                      } finally { setPending(null); }
+                    }}
                   >
-                    + Quick Log 1 Cup Water
+                    {pending === 'water' ? 'Saving Water Intake…' : '+ Quick Log 1 Cup Water'}
                   </IonButton>
                 </IonCardContent>
               </IonCard>
@@ -390,12 +417,13 @@ export const InsightsPage: React.FC = () => {
                   ))}
                   <IonButton size="small" color="primary" disabled={busy} onClick={handleGenerateWeeklyPlan}>
                     <IonIcon icon={sparklesOutline} slot="start" />
-                    Generate Weekly Learning Plan
+                    {pending === 'plan' ? 'Creating Plan…' : 'Generate Weekly Learning Plan'}
                   </IonButton>
+                  {pending === 'plan' && <AIRequestStatus message="Creating a weekly learning plan…" onCancel={aiRequest.cancel} />}
                   {weeklyPlan && (
                     <div style={{ marginTop: '12px', whiteSpace: 'pre-wrap', fontSize: '0.86rem', background: 'var(--kc-bg-mint-soft)', padding: '10px', borderRadius: '10px' }}>
-                      <div style={{ fontWeight: 700, marginBottom: '4px' }}>Source: {planSource}</div>
-                      {weeklyPlan}
+                      <div style={{ fontWeight: 700, marginBottom: '4px' }}>Source: {AI_SOURCE_LABELS[planSource || 'unavailable']}</div>
+                      <AIResponse text={weeklyPlan} />
                     </div>
                   )}
                   <div style={{ marginTop: '14px', padding: '10px', borderRadius: '10px', background: 'var(--kc-bg-lavender-soft)' }}>
@@ -437,13 +465,14 @@ export const InsightsPage: React.FC = () => {
                   </IonSelect>
 
                   <IonButton expand="block" color="tertiary" disabled={busy} onClick={handleGenerateStory} style={{ marginTop: '10px' }}>
-                    Generate Positive Story
+                    {pending === 'story' ? 'Writing Story…' : 'Generate Positive Story'}
                   </IonButton>
 
+                  {pending === 'story' && <AIRequestStatus message="Writing your bedtime story…" onCancel={aiRequest.cancel} />}
                   {generatedStory && (
                     <div style={{ marginTop: '12px', padding: '12px', borderRadius: '12px', background: 'var(--kc-bg-cream)' }}>
                       <h4 style={{ margin: '0 0 6px' }}>{generatedStory.title}</h4>
-                      <p style={{ fontSize: '0.9rem', lineHeight: 1.5 }}>{generatedStory.content}</p>
+                      <AIResponse text={generatedStory.content} />
                       <div style={{ display: 'flex', gap: '8px' }}>
                         <IonButton
                           size="small"
@@ -478,7 +507,9 @@ export const InsightsPage: React.FC = () => {
                 </IonCardSubtitle>
               </IonCardHeader>
               <IonCardContent>
+                <HybridAIControls />
                 <IonTextarea
+                  disabled={pending === 'assistant'}
                   label="Your Question"
                   labelPlacement="stacked"
                   fill="outline"
@@ -489,15 +520,18 @@ export const InsightsPage: React.FC = () => {
                 />
                 <IonButton expand="block" disabled={busy || !assistantQuery.trim()} onClick={handleAskAssistant} style={{ marginTop: '10px' }}>
                   <IonIcon icon={sparklesOutline} slot="start" />
-                  Ask KidsCare AI
+                  {pending === 'assistant' ? 'Thinking…' : 'Ask KidsCare AI'}
                 </IonButton>
+
+                {pending === 'assistant' && <AIRequestStatus message="Thinking about your question…" onCancel={aiRequest.cancel} />}
 
                 {assistantReply && (
                   <div style={{ marginTop: '14px', padding: '12px', borderRadius: '12px', background: 'var(--kc-bg-blue-soft)' }}>
                     <IonBadge color="secondary" style={{ marginBottom: '6px' }}>
-                      Source: {assistantReply.source}
+                      Source: {AI_SOURCE_LABELS[assistantReply.source]}
                     </IonBadge>
-                    <p style={{ margin: 0, lineHeight: 1.5 }}>{assistantReply.text}</p>
+                    <AIResponse text={assistantReply.text} />
+                    {assistantReply.error && <p role="status">{assistantReply.error}</p>}
                   </div>
                 )}
               </IonCardContent>

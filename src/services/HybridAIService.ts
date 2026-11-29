@@ -66,6 +66,7 @@ export type DeviceModelState = {
 };
 
 export const CLOUD_MODEL = import.meta.env.VITE_FIREBASE_AI_MODEL || 'gemini-3.5-flash-lite';
+export const AI_REQUEST_TIMEOUT_MS = 60000;
 
 async function withCancellation<T>(task: Promise<T>, signal: AbortSignal): Promise<T> {
   let abort: () => void = () => {};
@@ -221,11 +222,12 @@ export class HybridAIService {
     if (request.signal?.aborted) {
       return { text: '', source: 'unavailable', latencyMs: 0, mode, error: 'Request cancelled.' };
     }
-    const timeoutMs = request.timeoutMs ?? 20000;
+    const timeoutMs = request.timeoutMs ?? AI_REQUEST_TIMEOUT_MS;
     const controller = new AbortController();
     const cancel = () => controller.abort();
     request.signal?.addEventListener('abort', cancel, { once: true });
-    const timeoutId = setTimeout(cancel, timeoutMs);
+    let timedOut = false;
+    const timeoutId = setTimeout(() => { timedOut = true; controller.abort(); }, timeoutMs);
 
     try {
       const model = this.getModel(mode);
@@ -265,7 +267,11 @@ export class HybridAIService {
     } catch (err) {
       return {
         text: '', source: 'unavailable', mode, latencyMs: Math.round(performance.now() - start),
-        error: controller.signal.aborted ? 'AI request timed out or was cancelled. You can retry.'
+        error: controller.signal.aborted ? timedOut
+          ? this.deviceState.status === 'downloading' && mode === 'ONLY_ON_DEVICE'
+            ? 'The on-device model is still being prepared. Wait for its download to finish, or allow cloud AI above and try again.'
+            : `AI request timed out after ${Math.round(timeoutMs / 1000)} seconds. Check your connection and try again.`
+          : 'AI request cancelled.'
           : err instanceof Error ? err.message : 'Hybrid AI inference failed.',
       };
     } finally {
@@ -282,7 +288,8 @@ export class HybridAIService {
   async extractCareEvents(
     transcript: string,
     childName: string,
-    language: SupportedLanguage = 'en'
+    language: SupportedLanguage = 'en',
+    signal?: AbortSignal
   ): Promise<{
     records: ExtractedCareRecord[];
     summaryResponse: string;
@@ -312,7 +319,7 @@ export class HybridAIService {
     const aiResult = await this.generateText({
       prompt,
       mode: 'PREFER_ON_DEVICE',
-      timeoutMs: 12000,
+      signal,
     });
 
     if (aiResult.text && aiResult.source !== 'unavailable') {
@@ -327,6 +334,7 @@ export class HybridAIService {
       }
     }
 
+    signal?.throwIfAborted();
     // Honest deterministic local parser when Firebase AI / Gemini Nano is unavailable
     const start = performance.now();
     const records = this.deterministicParseTranscript(cleanTranscript);

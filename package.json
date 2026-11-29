@@ -1,9 +1,10 @@
 {
   "name": "kidscare-ai",
   "version": "1.0.0",
-  "description": "KidsCare AI \u2014 Intelligent care. Safer surroundings. Happier childhood.",
+  "description": "KidsCare AI — Intelligent care. Safer surroundings. Happier childhood.",
   "type": "module",
   "scripts": {
+    "start": "vite --host 127.0.0.1 --port 5173 --strictPort",
     "dev": "vite",
     "build": "tsc -b && vite build",
     "preview": "vite preview",
@@ -31,6 +32,7 @@
     "react": "^18.3.1",
     "react-dom": "^18.3.1",
     "react-i18next": "^15.7.4",
+    "react-markdown": "^10.1.0",
     "react-router": "^5.3.4",
     "react-router-dom": "^5.3.4",
     "recharts": "^3.11.2",
