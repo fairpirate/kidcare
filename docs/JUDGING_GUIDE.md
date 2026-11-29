@@ -9,7 +9,7 @@ https://firebase.google.com/docs/ai-logic/hybrid/web/get-started
 1. Install with `npm ci`. Copy `.env.example` to `.env` and provide your Firebase web app configuration. Do not commit local environment files or debug tokens.
 2. In Firebase Console, complete the AI Logic setup using the Gemini Developer API provider. Configure App Check for the web app and enforce it for Firebase AI Logic.
 3. For local development, set `VITE_APPCHECK_DEBUG=true` and provide the reCAPTCHA site key. Register the per-browser debug token printed by Firebase in the App Check console. Keep that token private. The debug flag is ignored in production builds.
-4. For the hosted app, register its domain with the production App Check provider and its sign-in domain with Authentication. Rebuild after changing environment variables.
+4. For the hosted app, register its domain with the production App Check provider and its sign-in domain with Authentication. Set `VITE_FIREBASE_APPCHECK_PROVIDER=enterprise` for a reCAPTCHA Enterprise key, or `v3` for a classic reCAPTCHA v3 key (the default when unset). The site key must match that provider's Firebase registration. Rebuild after changing environment variables.
 5. Start `npm run dev`, or use the entrant's hosted URL. Launch Demo Mode to use synthetic data. Demo Mode bypasses account setup, not AI Logic or App Check.
 
 ## Prove the hybrid behavior

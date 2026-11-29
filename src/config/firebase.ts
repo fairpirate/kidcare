@@ -10,7 +10,7 @@ import {
 import { getStorage, connectStorageEmulator, type FirebaseStorage } from 'firebase/storage';
 import { getFunctions, connectFunctionsEmulator, type Functions } from 'firebase/functions';
 import { getRemoteConfig, type RemoteConfig } from 'firebase/remote-config';
-import { initializeAppCheck, ReCaptchaV3Provider, getToken, type AppCheck } from 'firebase/app-check';
+import { initializeAppCheck, ReCaptchaEnterpriseProvider, ReCaptchaV3Provider, getToken, type AppCheck } from 'firebase/app-check';
 import { getMessaging, type Messaging } from 'firebase/messaging';
 
 const firebaseConfig = {
@@ -128,7 +128,9 @@ export function initFirebaseAppCheck(): AppCheck | null {
       (self as unknown as { FIREBASE_APPCHECK_DEBUG_TOKEN: boolean }).FIREBASE_APPCHECK_DEBUG_TOKEN = true;
     }
     appCheck = initializeAppCheck(firebaseApp, {
-      provider: new ReCaptchaV3Provider(siteKey),
+      provider: import.meta.env.VITE_FIREBASE_APPCHECK_PROVIDER === 'enterprise'
+        ? new ReCaptchaEnterpriseProvider(siteKey)
+        : new ReCaptchaV3Provider(siteKey),
       isTokenAutoRefreshEnabled: true,
     });
   }
@@ -157,7 +159,7 @@ export async function verifyAppCheck(): Promise<{ verified: boolean; message: st
     await Promise.race([
       getToken(check, true),
       new Promise<never>((_, reject) => {
-        timeoutId = setTimeout(() => reject(new Error('App Check verification timed out. Check your domain registration and network.')), 15000);
+        timeoutId = setTimeout(() => reject(new Error('App Check verification timed out. Check your domain registration and network.')), 60000);
       }),
     ]);
     return { verified: true, message: 'App Check token verified. No token is displayed or stored in the report.' };
