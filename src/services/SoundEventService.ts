@@ -19,11 +19,30 @@ export class SoundEventService {
       return false;
     }
 
+    // Create AudioContext synchronously here, while still inside the user-gesture
+    // call stack. Mobile browsers (iOS Safari, Chrome on Android) suspend or block
+    // AudioContext creation once any await has yielded — even if the original click
+    // triggered this call. We resume() after getUserMedia in case the browser still
+    // starts it suspended (required on iOS Safari).
+    let ctx: AudioContext;
+    try {
+      ctx = new AudioContext();
+    } catch (err) {
+      onError(err instanceof Error ? err.message : 'AudioContext could not be created.');
+      return false;
+    }
+    this.audioCtx = ctx;
+
     try {
       this.stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-      this.audioCtx = new AudioContext();
-      const source = this.audioCtx.createMediaStreamSource(this.stream);
-      const analyser = this.audioCtx.createAnalyser();
+
+      // iOS Safari starts AudioContext suspended even inside a gesture; resume it.
+      if (ctx.state === 'suspended') {
+        await ctx.resume();
+      }
+
+      const source = ctx.createMediaStreamSource(this.stream);
+      const analyser = ctx.createAnalyser();
       analyser.fftSize = 512;
       source.connect(analyser);
 
@@ -49,6 +68,8 @@ export class SoundEventService {
       return true;
     } catch (err) {
       onError(err instanceof Error ? err.message : 'Unable to start local sound-event monitor.');
+      // audioCtx was created before the await; close it explicitly since stop()
+      // may not reach it if this.audioCtx was already set above.
       this.stop();
       return false;
     }

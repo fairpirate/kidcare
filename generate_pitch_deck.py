@@ -1,323 +1,208 @@
 #!/usr/bin/env python3
-"""Generate a KidsCare AI pitch deck PDF.
+"""Build the KidsCare AI pitch deck. Requires reportlab; run from any directory."""
+from html import escape
+from pathlib import Path
 
-Covers: the problem, your users, what it depends on, and the launch plan.
-Output: /Users/sankarganesh/projects/babycare/KidsCare_AI_Pitch_Deck.pdf
-"""
-
-from reportlab.lib.pagesizes import letter, landscape
-from reportlab.lib.units import inch
 from reportlab.lib.colors import HexColor, white
 from reportlab.lib.styles import ParagraphStyle
-from reportlab.lib.enums import TA_LEFT, TA_CENTER
-from reportlab.platypus import (
-    BaseDocTemplate, PageTemplate, Frame, Paragraph, Spacer,
-    Table, TableStyle, PageBreak, NextPageTemplate,
-)
+from reportlab.pdfbase import pdfmetrics
+from reportlab.pdfbase.ttfonts import TTFont
+from reportlab.pdfgen import canvas
+from reportlab.platypus import Paragraph
 
-PAGE_W, PAGE_H = landscape(letter)  # 792 x 612 pt
+OUT = Path(__file__).resolve().with_name('KidsCare_AI_Pitch_Deck.pdf')
+W, H = 960, 540
+TEAL, DARK, CORAL = '#0B5563', '#073B44', '#E8675C'
+INK, MUTED, BG, LINE = '#1F2A33', '#576D76', '#F2F6F7', '#D8E2E4'
+APP = 'https://kidcare-8aad3.web.app'
+REPO = 'https://github.com/fairpirate/kidcare'
+TOTAL = 10
 
-PRIMARY   = HexColor("#0B5563")
-PRIMARY_D = HexColor("#073B44")
-ACCENT    = HexColor("#E8675C")
-LIGHT     = HexColor("#F2F6F7")
-TEXT      = HexColor("#1F2A33")
-MUTED     = HexColor("#6B7A82")
-LINE      = HexColor("#D8E2E4")
+# Embed fonts when available; retain portable built-in fallbacks.
+font_dir = Path('/System/Library/Fonts/Supplemental')
+FONT, BOLD = 'Helvetica', 'Helvetica-Bold'
+if (font_dir / 'Arial.ttf').exists() and (font_dir / 'Arial Bold.ttf').exists():
+    pdfmetrics.registerFont(TTFont('DeckArial', str(font_dir / 'Arial.ttf')))
+    pdfmetrics.registerFont(TTFont('DeckArialBold', str(font_dir / 'Arial Bold.ttf')))
+    FONT, BOLD = 'DeckArial', 'DeckArialBold'
 
-MARGIN = 0.62 * inch
-CONTENT_W = PAGE_W - 2 * MARGIN
+c = canvas.Canvas(str(OUT), pagesize=(W, H))
+c.setTitle('KidsCare AI | Speak, Care, Protect & Grow')
+c.setAuthor('KidsCare AI')
+c.setSubject('Updated prototype pitch: Firebase hybrid AI, verified capabilities, privacy, and pilot plan')
 
-def st(name, **kw):
-    base = dict(fontName="Helvetica", fontSize=11, leading=15, textColor=TEXT,
-                alignment=TA_LEFT, spaceAfter=6)
-    base.update(kw)
-    return ParagraphStyle(name, **base)
 
-S_COVER_TITLE   = st("cover_title", fontName="Helvetica-Bold", fontSize=40, leading=46, textColor=white, alignment=TA_CENTER, spaceAfter=10)
-S_COVER_SUB     = st("cover_sub", fontSize=17, leading=23, textColor=HexColor("#CFE8EC"), alignment=TA_CENTER, spaceAfter=4)
-S_COVER_TAG     = st("cover_tag", fontName="Helvetica-Bold", fontSize=13, leading=18, textColor=ACCENT, alignment=TA_CENTER, spaceAfter=18)
-S_COVER_META    = st("cover_meta", fontSize=10.5, leading=15, textColor=HexColor("#9FD4DB"), alignment=TA_CENTER)
+def rect(x, top, width, height, color, radius=0):
+    c.setFillColor(HexColor(color))
+    if radius:
+        c.roundRect(x, H-top-height, width, height, radius, stroke=0, fill=1)
+    else:
+        c.rect(x, H-top-height, width, height, stroke=0, fill=1)
 
-S_H1 = st("h1", fontName="Helvetica-Bold", fontSize=23, leading=28, textColor=PRIMARY, spaceBefore=2, spaceAfter=10)
-S_H1_SEC = st("h1_sec", fontName="Helvetica-Bold", fontSize=15, leading=19, textColor=white, spaceAfter=0)
-S_BODY = st("body", fontSize=11.5, leading=16.5, spaceAfter=7)
-S_BULLET = st("bullet", fontSize=11.5, leading=16.5, leftIndent=16, firstLineIndent=-16, spaceAfter=5)
-S_SMALL = st("small", fontSize=9.5, leading=13, textColor=MUTED, spaceAfter=4)
-S_CAP = st("cap", fontName="Helvetica-Bold", fontSize=9, leading=12, textColor=MUTED, spaceAfter=3)
-S_CELL = st("cell", fontSize=10, leading=13.5, spaceAfter=0)
-S_CELL_B = st("cell_b", fontName="Helvetica-Bold", fontSize=10, leading=13.5, textColor=PRIMARY_D, spaceAfter=0)
-S_CELL_W = st("cell_w", fontName="Helvetica-Bold", fontSize=10.5, leading=14, textColor=white, spaceAfter=0)
 
-def cover_page(canvas, doc):
-    canvas.saveState()
-    canvas.setFillColor(PRIMARY)
-    canvas.rect(0, PAGE_H - 2.15 * inch, PAGE_W, 2.15 * inch, stroke=0, fill=1)
-    canvas.setFillColor(ACCENT)
-    canvas.rect(0, PAGE_H - 2.22 * inch, PAGE_W, 0.07 * inch, stroke=0, fill=1)
-    canvas.setFillColor(PRIMARY_D)
-    canvas.rect(0, 0, PAGE_W, 1.05 * inch, stroke=0, fill=1)
-    canvas.setFillColor(ACCENT)
-    canvas.rect(0, 1.05 * inch, PAGE_W, 0.05 * inch, stroke=0, fill=1)
+def text(value, x, top, width, size=15, color=INK, bold=False, max_height=400):
+    style = ParagraphStyle('deck', fontName=BOLD if bold else FONT, fontSize=size,
+                           leading=size*1.4, textColor=HexColor(color), spaceAfter=0)
+    p = Paragraph(escape(value).replace('\n', '<br/>'), style)
+    _, height = p.wrap(width, max_height)
+    if height > max_height:
+        raise ValueError(f'Text overflow ({height:.1f} > {max_height}): {value[:70]}')
+    if top < 500 and top+height > H-40:
+        raise ValueError(f'Text crosses footer: {value[:70]}')
+    p.drawOn(c, x, H-top-height)
+    return height
 
-    canvas.setFillColor(white)
-    canvas.setFont("Helvetica-Bold", 20)
-    canvas.drawCentredString(PAGE_W / 2, PAGE_H - 1.28 * inch, "KidsCare AI")
-    canvas.setFont("Helvetica", 11.5)
-    canvas.setFillColor(HexColor("#9FD4DB"))
-    canvas.drawCentredString(PAGE_W / 2, PAGE_H - 1.58 * inch, "Intelligent care. Safer surroundings. Happier childhood.")
 
-    canvas.setFillColor(HexColor("#CFE8EC"))
-    canvas.setFont("Helvetica", 11)
-    canvas.drawCentredString(PAGE_W / 2, 0.62 * inch, "Voice-first \u2022 Privacy-respecting \u2022 Hybrid-AI childcare assistant")
-    canvas.setFont("Helvetica", 9.5)
-    canvas.drawCentredString(PAGE_W / 2, 0.42 * inch, "For parents and caregivers of children aged 1\u201310 years")
-    canvas.setFillColor(white)
-    canvas.setFont("Helvetica", 9)
-    canvas.drawCentredString(PAGE_W / 2, 0.22 * inch, "Pitch Deck  \u2022  KidsCare AI  \u2022  Ionic React, Firebase, MediaPipe & Wispr Flow")
-    canvas.restoreState()
+def link(label, url, x, top, width, color=TEAL, size=14):
+    height = text(label, x, top, width, size, color, bold=True)
+    c.linkURL(url, (x, H-top-height, x+width, H-top), relative=0)
 
-def deck_page(canvas, doc):
-    canvas.saveState()
-    canvas.setFillColor(PRIMARY)
-    canvas.rect(0, PAGE_H - 0.52 * inch, PAGE_W, 0.52 * inch, stroke=0, fill=1)
-    canvas.setFillColor(ACCENT)
-    canvas.rect(0, PAGE_H - 0.57 * inch, PAGE_W, 0.05 * inch, stroke=0, fill=1)
-    canvas.setFillColor(white)
-    canvas.setFont("Helvetica-Bold", 10.5)
-    canvas.drawString(MARGIN, PAGE_H - 0.34 * inch, "KIDSCARE AI  \u2022  PITCH DECK")
-    canvas.setFont("Helvetica", 9)
-    canvas.setFillColor(HexColor("#CFE8EC"))
-    canvas.drawRightString(PAGE_W - MARGIN, PAGE_H - 0.34 * inch, "Problem  \u2022  Users  \u2022  Dependencies  \u2022  Launch Plan")
-    canvas.setStrokeColor(LINE)
-    canvas.setLineWidth(0.6)
-    canvas.line(MARGIN, 0.5 * inch, PAGE_W - MARGIN, 0.5 * inch)
-    canvas.setFillColor(MUTED)
-    canvas.setFont("Helvetica", 8)
-    canvas.drawString(MARGIN, 0.36 * inch, "Assistive childcare tool \u2014 not a replacement for adult supervision. Not a medical device.")
-    canvas.drawRightString(PAGE_W - MARGIN, 0.36 * inch, f"Page {doc.page}")
-    canvas.restoreState()
 
-def bullets(items, style=S_BULLET):
-    return [Paragraph(f"•  {t}", style) for t in items]
+def page(number, eyebrow, title, subtitle):
+    rect(0, 0, W, H, '#FFFFFF')
+    rect(0, 0, W, 7, TEAL)
+    text(f'KIDSCARE AI  /  {eyebrow.upper()}', 44, 26, 850, 11, TEAL, True)
+    text(title, 44, 60, 872, 30, DARK, True, 85)
+    text(subtitle, 44, 112, 872, 14, MUTED, max_height=44)
+    c.setStrokeColor(HexColor(LINE))
+    c.line(44, 39, W-44, 39)
+    text('Assistive prototype. Adult supervision required. Not a medical device.', 44, 509, 700, 9, MUTED, max_height=14)
+    text(f'{number:02d} / {TOTAL:02d}', 862, 509, 58, 9, MUTED, max_height=14)
 
-def section_header(text):
-    t = Table([[Paragraph(text, S_H1_SEC)]], colWidths=[CONTENT_W])
-    t.setStyle(TableStyle([
-        ("BACKGROUND", (0, 0), (-1, -1), PRIMARY),
-        ("LEFTPADDING", (0, 0), (-1, -1), 14),
-        ("RIGHTPADDING", (0, 0), (-1, -1), 14),
-        ("TOPPADDING", (0, 0), (-1, -1), 9),
-        ("BOTTOMPADDING", (0, 0), (-1, -1), 9),
-    ]))
-    return t
 
-def data_table(header, rows, col_widths, align_center_cols=()):
-    data = [[Paragraph(h, S_CELL_W) for h in header]] + [
-        [Paragraph(c, S_CELL_B if i == 0 else S_CELL) for i, c in enumerate(row)]
-        for row in rows
-    ]
-    t = Table(data, colWidths=col_widths, repeatRows=1)
-    style = [
-        ("BACKGROUND", (0, 0), (-1, 0), PRIMARY),
-        ("ROWBACKGROUNDS", (0, 1), (-1, -1), [white, LIGHT]),
-        ("GRID", (0, 0), (-1, -1), 0.5, LINE),
-        ("VALIGN", (0, 0), (-1, -1), "TOP"),
-        ("LEFTPADDING", (0, 0), (-1, -1), 8),
-        ("RIGHTPADDING", (0, 0), (-1, -1), 8),
-        ("TOPPADDING", (0, 0), (-1, -1), 6),
-        ("BOTTOMPADDING", (0, 0), (-1, -1), 6),
-    ]
-    for c in align_center_cols:
-        style.append(("ALIGN", (c, 0), (c, -1), "CENTER"))
-    t.setStyle(TableStyle(style))
-    return t
+def card(x, top, width, height, label, body, color=BG):
+    rect(x, top, width, height, color, 12)
+    title_height = text(label, x+18, top+15, width-36, 18, TEAL, True, 60)
+    body_top = top+15+title_height+10
+    text(body, x+18, body_top, width-36, 14, INK, max_height=top+height-16-body_top)
 
-story = []
 
-# ================= COVER =================
-story.append(Spacer(1, 0.5 * inch))
-story.append(Paragraph("KidsCare AI", S_COVER_TITLE))
-story.append(Paragraph("A voice-first, privacy-respecting, hybrid-AI childcare assistant "
-                       "and supervised safety companion for families.", S_COVER_SUB))
-story.append(Paragraph("Speak, Care, Protect & Grow", S_COVER_TAG))
-story.append(Paragraph("Problem  \u2022  Users  \u2022  Dependencies  \u2022  Launch Plan", S_COVER_META))
-story.append(Spacer(1, 0.25 * inch))
-story.append(Paragraph("Ionic React  \u2022  Firebase  \u2022  Firebase AI Logic Hybrid SDK  \u2022  MediaPipe Tasks Vision  \u2022  Wispr Flow", S_COVER_META))
-story.append(NextPageTemplate("deck"))
-story.append(PageBreak())
+def finish():
+    c.showPage()
 
-# ================= THE PROBLEM =================
-story.append(section_header("1  The Problem"))
-story.append(Spacer(1, 12))
-story.append(Paragraph(
-    "Caring for a child aged 1\u201310 is rewarding\u2014and relentless. Feeding, sleep, hygiene, "
-    "learning, safety, and health records are scattered across paper notes, messaging apps, and memory. "
-    "Modern families need one trusted place that works while their hands are full.", S_BODY))
-story.append(Paragraph("Today\u2019s gaps:", S_BODY))
-story.extend(bullets([
-    "<b>Fragmented routines.</b> Meals, naps, medicines, and activities are logged inconsistently\u2014often forgotten until bedtime.",
-    "<b>Safety blind spots.</b> Toddlers move fast. Standard baby monitors are audio-only; cloud cameras raise privacy questions and cost a premium.",
-    "<b>Logging friction.</b> Typing entries mid-caregiving is impractical. Voice-first logging barely exists outside generic assistants.",
-    "<b>Caregiver coordination.</b> Parents, grandparents, and nannies have no shared, role-based view of the child\u2019s day.",
-    "<b>Child-data privacy risk.</b> Photos and health notes are routinely uploaded to cloud AI without clear consent or on-device safeguards.",
-]))
-story.append(Paragraph(
-    "KidsCare AI closes these gaps: a privacy-by-design, voice-first assistant that logs care by speaking, "
-    "watches play areas locally with on-device camera AI, and keeps the whole caregiving circle in sync\u2014"
-    "without treating a phone as a substitute for adult supervision.", S_BODY))
 
-# ================= YOUR USERS =================
-story.append(section_header("2  Your Users"))
-story.append(Spacer(1, 12))
-story.append(Paragraph("Primary users: parents and caregivers of children aged 1\u201310.", S_BODY))
+# 1 — cover
+rect(0, 0, W, H, DARK)
+rect(0, 0, 13, H, CORAL)
+text('A WORKING WEB PROTOTYPE  /  UPDATED 29 NOV 2026', 52, 38, 850, 12, '#A7D7DC', True)
+text('KidsCare AI', 52, 112, 850, 57, '#FFFFFF', True, 90)
+text('Speak, Care, Protect & Grow', 55, 202, 840, 25, '#F69A90', True)
+text('Less care-log friction. Clearer family handoffs.\nPractical AI help with explicit privacy choices.', 55, 262, 820, 22, '#FFFFFF', max_height=90)
+text('For parents and caregivers of children aged 1–10.\nFirebase AI Logic hybrid inference + local MediaPipe vision.', 55, 367, 820, 16, '#B6D9DE', max_height=60)
+link('OPEN LIVE DEMO  →  kidcare-8aad3.web.app', APP, 55, 461, 640, '#FFFFFF', 16)
+finish()
 
-story.append(Paragraph("Key personas", S_CAP))
-story.append(data_table(
-    ["Persona", "Who", "What they need", "How KidsCare AI helps"],
-    [
-        ["Maya, 34", "Working mother of two (ages 3 & 7), dual-income family",
-         "One place to log meals, naps, and medicines; shared visibility with her partner",
-         "Voice-first \u201cSpeak & Care\u201d logging, shared family dashboard, routine reminders"],
-        ["Arun & Priya", "Parents of a 2-year-old, first-time parents",
-         "Peace of mind when the child plays in another room; no cloud privacy risk",
-         "Local camera monitoring with parent-drawn safe/restricted zones; on-device AI only"],
-        ["Ramesh, 58", "Grandparent / authorized caregiver",
-         "Simple way to log what he did with the child and flag concerns to parents",
-         "Role-based access (authorized_caregiver), simple manual + voice logging"],
-        ["Lin, 29", "Nanny caring for an 18-month-old",
-         "Fast, low-friction activity logging during the day; end-of-day summary for parents",
-         "Quiet-hours-aware voice announcements, caregiver summaries, daily timeline"],
-    ],
-    col_widths=[0.92 * inch, 1.85 * inch, 2.05 * inch, 1.70 * inch],
-))
-story.append(Spacer(1, 10))
+# 2 — problem and users
+page(2, 'Problem & users', 'Care happens everywhere. Records get scattered.',
+     'Parents, grandparents, and authorized caregivers need a shared view without extra work.')
+card(44, 176, 278, 242, 'Hands are full',
+     'Meals, naps, and activities are easy to forget while caring for a child.\n\nSpeak or type a note, review the extracted records, then save.')
+card(341, 176, 278, 242, 'Handoffs lose context',
+     'Daily routines and observations sit across chats, notebooks, and memory.\n\nBring care records and profiles into a family-scoped timeline.')
+card(638, 176, 278, 242, 'AI needs clear choices',
+     'Families need to know when data stays on the device and when it may go to cloud AI.\n\nShow consent controls, capability status, and the response source.')
+text('Starting audience: families who want practical daily-care support and screen-free activities.', 48, 448, 864, 16, TEAL, True)
+finish()
 
-story.append(Paragraph("User segments by child age", S_CAP))
-story.append(data_table(
-    ["Segment", "Focus", "Relevant KidsCare AI features"],
-    [
-        ["1\u20132 years (toddler)", "Safety, feeding, sleep",
-         "Guardian camera monitoring, sleep charts, allergy-filtered meal suggestions, safety-only voice mode"],
-        ["3\u20135 years (preschool)", "Routines, learning, play",
-         "Smart daily routines, screen-free learning activities, multilingual stories (EN / TA / HI)"],
-        ["6\u201310 years (school age)", "Independence, health, habits",
-         "Health journal, appointment & medication tracking, positive stories, shared caregiver insights"],
-    ],
-    col_widths=[1.55 * inch, 1.55 * inch, 3.42 * inch],
-))
+# 3 — product
+page(3, 'Product', 'One place to speak, review, and care.',
+     'Demo mode uses synthetic profiles and records so the core experience is immediately accessible.')
+card(44, 168, 426, 140, 'Speak & Care',
+     'Voice or typed notes become editable care records. Review before saving; local parsing is labeled when AI is unavailable.')
+card(490, 168, 426, 140, 'Ask, learn & unwind',
+     'Parenting questions, weekly learning plans, and bedtime stories with English, Tamil, and Hindi options.')
+card(44, 326, 426, 140, 'Guardian & photo assistant',
+     'Local object detection, caregiver-drawn zones, and reviewable observations. Selected photos can use consented hybrid AI.')
+card(490, 326, 426, 140, 'Everyday care',
+     'Child profiles, flexible routines, allergy-filtered meal ideas, sleep charts, and a private local health journal.')
+finish()
 
-# ================= WHAT IT DEPENDS ON =================
-story.append(section_header("3  What It Depends On"))
-story.append(Spacer(1, 12))
+# 4 — main requirement
+page(4, 'Main technology requirement', 'Firebase AI Logic is part of the working runtime.',
+     'A shared hybrid AI service powers care extraction, questions, plans, stories, and photo assistance.')
+card(44, 174, 425, 248, 'Actual SDK integration',
+     'getAI() + GoogleAIBackend\ngetGenerativeModel()\ngenerateContent()\n\nAll four inference modes are supported. Device preparation includes download progress and cached model sessions.')
+card(489, 174, 427, 248, 'Source reporting & consent',
+     'Prefer on-device inference where supported. Cloud fallback requires explicit caregiver consent.\n\nResponses show the SDK-reported source. Local rule-based fallbacks are labeled as non-generative.')
+rect(44, 438, 872, 45, '#E8F3EF', 9)
+text('Verified: live cloud replies and App Check token acquisition. On-device inference still needs compatible-hardware validation.', 59, 448, 842, 13, TEAL, True, 30)
+finish()
 
-story.append(Paragraph("Core technical stack", S_CAP))
-story.append(data_table(
-    ["Dependency", "Role in the product"],
-    [
-        ["Firebase (Auth, Firestore, Storage)", "User accounts, multi-family sync, offline persistence, and security rules"],
-        ["Firebase AI Logic Hybrid SDK", "Hybrid AI with PREFER_ON_DEVICE / ONLY_ON_DEVICE modes; private health journal is on-device only"],
-        ["MediaPipe Tasks Vision (EfficientDet lite0)", "Local, in-browser camera object detection for Guardian play-area monitoring"],
-        ["Ionic React + Capacitor", "Single codebase running on the web, iOS, and Android"],
-        ["Browser Speech Recognition + Wispr Flow", "Voice-first logging in en-IN / ta-IN / hi-IN, plus optional Wispr Flow dictation"],
-        ["Device hardware (camera, mic, storage, battery)", "Adaptive frame sampling, battery-saving mode, local-first storage with cloud sync when online"],
-    ],
-    col_widths=[2.35 * inch, 4.17 * inch],
-))
-story.append(Spacer(1, 10))
+# 5 — architecture
+page(5, 'Architecture & dependencies', 'Two local capabilities. One explicit cloud boundary.',
+     'Ionic React + TypeScript + Vite + Zustand; Firebase supplies the hosted backend.')
+card(44, 181, 270, 217, '1  Local input & review',
+     'Speech or typed care notes\nSelected JPEG/PNG photos\n\nMediaPipe EfficientDet Lite runs vision detection locally. Private journals remain in browser storage.')
+card(345, 181, 270, 217, '2  Hybrid AI routing',
+     'Firebase AI Logic checks mode and consent.\n\nOn-device AI needs supported desktop Chrome and model preparation. Camera detection is a separate local model.')
+card(646, 181, 270, 217, '3  Firebase services',
+     'Authentication + Firestore\nStorage + Cloud Functions\nHosting + App Check\n\nConsented cloud inference uses the Gemini Developer API through Firebase AI Logic.')
+text('→', 320, 263, 24, 24, CORAL, True)
+text('→', 620, 263, 24, 24, CORAL, True)
+text('Local-first care writes and a retryable sync queue support intermittent connectivity.', 48, 439, 864, 16, TEAL, True)
+finish()
 
-story.append(Paragraph("Human & trust dependencies", S_CAP))
-story.extend(bullets([
-    "<b>Consent.</b> Camera monitoring, incident photo capture, cloud uploads, face-blur settings, and voice transcription all require explicit parent consent (ConsentState).",
-    "<b>Adult supervision.</b> KidsCare AI is assistive\u2014it cannot guarantee safety or replace a responsible adult. Every screen carries a safety disclaimer.",
-    "<b>Connectivity.</b> Core features work offline-first (LocalStorage + sync queue); cloud AI fallback and multi-device sync need Wi-Fi or cellular.",
-]))
-story.append(Spacer(1, 4))
+# 6 — privacy and boundaries
+page(6, 'Privacy & honest scope', 'Trust depends on visible boundaries.',
+     'The prototype makes its limits explicit; it does not claim clinical or regulatory certification.')
+card(44, 175, 426, 292, 'Implemented choices',
+     'Cloud AI starts off and requires opt-in.\n\nPrivate health journals stay local and out of cloud sync. Browser storage is not an encrypted clinical record.\n\nFamily roles and backend rules restrict access.\n\nIncident images remain local; voice transcription has a separate consent control.')
+card(490, 175, 426, 292, 'Current limitations',
+     'Detection can miss hazards and produce false positives; it cannot guarantee safety.\n\nCaregiver invitations store pending requests; email and redemption are not implemented.\n\nNative iOS/Android hybrid inference is not validated.\n\nWispr Flow external dictation is supported; its API path is not claimed as verified.')
+finish()
 
-story.append(Paragraph("Regulatory & compliance context", S_CAP))
-story.extend(bullets([
-    "Children\u2019s privacy: designed around COPPA-style principles and the Indian DPDP Act context\u2014minimal collection, local-first sensitive data, parental control.",
-    "Not a medical device: no diagnosis, treatment, or emergency-response claims; symptom/temperature journaling is informational only.",
-    "Role-based access control: owner / parent / authorized_caregiver / read_only_caregiver with strict Firestore and Storage security rules.",
-]))
+# 7 — reliability
+page(7, 'Reliability & evidence', 'A useful AI feature needs a complete waiting state.',
+     'Latest validation: 29 November 2026. Automated checks and live evidence are reported separately.')
+rect(44, 170, 220, 130, TEAL, 12)
+text('51', 65, 184, 178, 45, '#FFFFFF', True, 70)
+text('automated tests passed', 65, 251, 180, 13, '#FFFFFF', max_height=22)
+card(284, 170, 303, 130, 'Checks passed',
+     'TypeScript, lint, production build, and Chrome browser smoke checks.')
+card(607, 170, 309, 130, 'Live evidence',
+     'Cloud replies verified on the hosted app and Docker demo; App Check exchange returned HTTP 200.')
+card(44, 311, 426, 151, 'Consistent AI interactions',
+     'Up to 60 seconds for AI actions, immediate loaders, a longer-wait message, Cancel, retry, and formatted Markdown responses.')
+card(490, 311, 426, 151, 'Meaningful test boundaries',
+     'Tests cover cancellation, privacy routing, family isolation, sync, and navigation. SDK mocks and synthetic camera tests do not establish model accuracy.')
+finish()
 
-# ================= LAUNCH PLAN =================
-story.append(section_header("4  Launch Plan"))
-story.append(Spacer(1, 12))
+# 8 — demo
+page(8, 'Live demo & open source', 'Try the core workflow in a few minutes.',
+     'Use fictional information. Demo mode does not require a new account.')
+card(44, 171, 278, 220, '01  Launch demo',
+     'Open the hosted app and choose Launch Hackathon Demo Mode.\n\nExplore the synthetic child profiles, care timeline, and daily routines.')
+card(341, 171, 278, 220, '02  Review a care note',
+     'In Speak & Care, type a note or load the demo sentence.\n\nExtract records, review or edit them, save, and inspect the timeline.')
+card(638, 171, 278, 220, '03  Ask a real question',
+     'Enable Allow cloud AI when needed, then ask for a 15-minute calm bedtime activity.\n\nCheck the response source; use Settings for explicit AI verification.')
+link('LIVE APP  /  kidcare-8aad3.web.app', APP, 47, 418, 865, size=16)
+link('PUBLIC SOURCE  /  github.com/fairpirate/kidcare', REPO, 47, 449, 865, size=15)
+link('MIT license recognized by GitHub; complete LICENSE in repository root.', REPO+'/blob/main/LICENSE', 47, 478, 865, size=11)
+finish()
 
-story.append(data_table(
-    ["Phase", "Timeline", "Goal", "Key deliverables"],
-    [
-        ["Phase 1 \u2014 Closed beta", "Weeks 1\u20134",
-         "Validate with 20\u201350 families",
-         "Hackathon Demo Mode (no Firebase keys needed), core voice logging, local guardian monitoring, feedback loop"],
-        ["Phase 2 \u2014 Public MVP", "Weeks 5\u20138",
-         "Launch on web, iOS, and Android",
-         "Firebase Auth + Firestore, multi-caregiver roles, routines & health journal, on-device-only AI mode"],
-        ["Phase 3 \u2014 Scale features", "Months 3\u20136",
-         "Differentiate on AI + voice",
-         "Hybrid AI cloud tier, Wispr Flow integration, AI Photo Assistant, multilingual stories (EN/TA/HI)"],
-        ["Phase 4 \u2014 Growth", "Months 6\u201312",
-         "Reach and revenue",
-         "Pediatric clinic / daycare partnerships, premium subscription tier, insights & analytics dashboard"],
-    ],
-    col_widths=[1.35 * inch, 0.95 * inch, 1.55 * inch, 2.67 * inch],
-))
-story.append(Spacer(1, 12))
+# 9 — proposed rollout
+page(9, 'Launch plan', 'Validate on the web, then expand deliberately.',
+     'Proposed next steps; these are plans, not reported traction, committed dates, or measured outcomes.')
+card(44, 176, 278, 255, 'Next  /  Caregiver pilot',
+     'Recruit a small opt-in group using synthetic data first.\n\nObserve care-log completion, review corrections, accessibility, and handoff clarity.\n\nValidate on-device inference on compatible desktop hardware.')
+card(341, 176, 278, 255, 'Then  /  Harden the MVP',
+     'Improve device and language coverage, sync reliability, and error recovery.\n\nComplete invitation and retention workflows.\n\nEvaluate detection under varied lighting and camera placement.')
+card(638, 176, 278, 255, 'Later  /  Explore growth',
+     'Validate native integrations before claiming mobile support.\n\nExplore optional paid cloud features and caregiver-organization pilots.\n\nBusiness model and pricing remain hypotheses to test.')
+text('Track task completion, record corrections, AI latency/error rates, and repeat caregiver use.', 48, 451, 864, 14, TEAL, True)
+finish()
 
-story.append(Paragraph("Success metrics (first 12 months)", S_CAP))
-story.extend(bullets([
-    "5,000 active families; 40% month-over-month caregiver retention",
-    "80% of care events logged via voice (Speak & Care)",
-    "< 200 ms average on-device inference per frame in Guardian mode",
-    "90%+ consent-rate on camera monitoring and photo capture (trust signal)",
-]))
-story.append(Spacer(1, 6))
+# 10 — close
+page(10, 'The ask', 'Help us make everyday care easier to share.',
+     'KidsCare AI turns everyday notes into reviewed records and practical, source-labeled AI assistance.')
+card(44, 180, 426, 230, 'What we need next',
+     'Parents and caregivers for usability feedback.\n\nCompatible desktop devices for live on-device verification.\n\nTechnical feedback on accessibility, family data workflows, and the hybrid AI experience.')
+card(490, 180, 426, 230, 'What is ready today',
+     'A deployed web prototype with synthetic demo mode.\n\nVerified cloud AI, local vision integration, explicit consent, and reviewable outputs.\n\nPublic source with an MIT license and reproducible checks.')
+link('TRY KIDSCARE AI  →  kidcare-8aad3.web.app', APP, 48, 443, 862, size=18)
+text('Intelligent care. Safer surroundings. Happier childhood.', 48, 480, 862, 14, MUTED)
+finish()
 
-story.append(Paragraph("Business model", S_CAP))
-story.extend(bullets([
-    "<b>Freemium.</b> Core routines, journal, and on-device guardian monitoring free.",
-    "<b>Premium subscription.</b> Hybrid cloud AI, AI Photo Assistant, multi-child insights, extended video retention.",
-    "<b>B2B2C.</b> Licensed accounts for pediatric clinics and daycare centers.",
-]))
-
-# ================= CLOSING =================
-story.append(section_header("5  The Ask & Next Steps"))
-story.append(Spacer(1, 12))
-story.append(Paragraph(
-    "KidsCare AI is built, offline-first, and privacy-by-design. With seed support we move from closed beta to "
-    "a public MVP in eight weeks\u2014giving parents a voice-first way to care, protect, and grow with their children.", S_BODY))
-story.append(Spacer(1, 10))
-story.append(Paragraph("Ready to demo. Let\u2019s speak, care, protect & grow.",
-                       st("closing", fontName="Helvetica-Bold", fontSize=13, leading=17, textColor=PRIMARY_D, alignment=TA_CENTER)))
-story.append(Spacer(1, 14))
-story.append(Paragraph(
-    "Safety disclaimer: KidsCare AI is an assistive childcare tool, not a replacement for responsible adult supervision. "
-    "AI may miss hazards or produce inaccurate observations. Camera monitoring cannot guarantee a child\u2019s safety. "
-    "Not a medical device or emergency response system.", S_SMALL))
-
-# ---------------------------------------------------------------------------
-# Build
-# ---------------------------------------------------------------------------
-OUT = "/Users/sankarganesh/projects/babycare/KidsCare_AI_Pitch_Deck.pdf"
-
-doc = BaseDocTemplate(
-    OUT,
-    pagesize=landscape(letter),
-    leftMargin=MARGIN, rightMargin=MARGIN,
-    topMargin=0.75 * inch, bottomMargin=0.7 * inch,
-    title="KidsCare AI \u2014 Pitch Deck",
-    author="KidsCare AI",
-    subject="Pitch deck: problem, users, dependencies, launch plan",
-)
-
-cover_frame = Frame(MARGIN, 0.6 * inch, CONTENT_W, PAGE_H - 3.2 * inch, id="cover")
-deck_frame = Frame(MARGIN, 0.75 * inch, CONTENT_W, PAGE_H - 1.6 * inch, id="deck")
-
-doc.addPageTemplates([
-    PageTemplate(id="cover", frames=[cover_frame], onPage=cover_page),
-    PageTemplate(id="deck", frames=[deck_frame], onPage=deck_page),
-])
-
-doc.build(story)
-print(f"Wrote {OUT}")
+c.save()
+print(f'Wrote {OUT} ({TOTAL} slides)')
